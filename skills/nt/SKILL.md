@@ -11,7 +11,7 @@ description: Capture, search, read, organize, link, and incrementally sync Commo
 
 - **Require user approval before any mutation** (`init`, `add`, `edit`, `move`, `tag`, `link`, `rm`).
 - **Flagless CLI:** Never pass `-h`, `--help`, `-V`, `--version`, or `--flag`. Use `nt help [command]`.
-- **Never hang on an editor:** Always supply note bodies via stdin or `-- body...` for `add` and `edit`. Calling either without stdin or `-- body...` tries to launch `$VISUAL`/`$EDITOR`. Never supply both non-empty stdin and `-- body...` (exit `2`).
+- **Never hang on an editor:** Always supply note bodies via stdin or `-- body...` for `add` and `edit`. Calling either without stdin or `-- body...` fails with empty body (non-TTY) or tries to launch `$VISUAL`/`$EDITOR` (TTY). Never supply both non-empty stdin and `-- body...` (exit `2`).
 - **Mandatory H1 title:** Every body must begin on line 1 with `# <non-empty title>` (no leading blank line). CRLF/CR normalize to LF; all other bytes are preserved verbatim.
 - **Plain CommonMark only:** Do not invent YAML frontmatter or `[[wiki-links]]`. Represent bookmarks, tasks, imported docs, and summaries as ordinary notes using `collection:`, `tag:`, and `nt link`.
 - **Canonical values:**
@@ -43,9 +43,9 @@ When stdout is piped/redirected:
   ```text
   "<id>"\t"<updated>"\t"<collection>"\t"<title>"\t["tag1","tag2"]\t<outgoing_count>
   ```
-  Decode TSV IDs before piping from `find` into `id:-` (`cut -f1` leaves quotes around the UUID):
+  Decode TSV IDs before piping from `find` into `id:-` (`cut -f1` leaves quotes around the UUID; `tr -d '"'` is safe because UUIDv7s contain only `[0-9a-f-]`):
   ```sh
-  nt find tag:rust -- sqlite | jq -Rr 'split("\t")[0] | fromjson' | nt read id:-
+  nt find tag:rust -- sqlite | cut -f1 | tr -d '"' | nt read id:-
   ```
 
 Redirected `list`, `find`, `read`, and `changes` stream rows and exit `0` cleanly on early pipe close (e.g. `| head -n 20`), though SQL-backed `limit:<n>` is preferred.
@@ -78,8 +78,8 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
 | `collection:<path>` | Exact collection match |
 | `collection:<path>/*` | Subtree match (`<path>` and any descendant `<path>/...`) |
 | `tag:<tag>` | Has tag |
-| `links-to:<target-id>` | Backlinks: notes pointing to `<target-id>` |
-| `linked-from:<source-id>` | Outgoing targets: notes pointed to by `<source-id>` |
+| `links-to:<target-id>` | Backlinks: notes pointing to `<target-id>` (full 36-char ID) |
+| `linked-from:<source-id>` | Outgoing targets: notes pointed to by `<source-id>` (full 36-char ID) |
 | `created-since:<ts>` | `created >= <ts>` (inclusive) |
 | `updated-since:<ts>` | `updated >= <ts>` (inclusive) |
 | `not:<filter>` | Negates one structured filter (not `limit:` or search terms) |
@@ -91,7 +91,7 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
   ```
 - **`nt find` lexical rules & `--`:**
   - Always put `--` before arbitrary user search text that may contain colons (e.g. `nt find tag:rust -- https://example.com error:timeout`). Without `--`, lowercase-prefix tokens with `:` are parsed as filters and fail with exit `2`.
-  - Terms are literal complete tokens joined by `AND`: no fuzzy search, no relevance ranking, and **no prefix/substring matching** (`owner` does not match `ownership`).
+  - Searches titles and bodies using literal complete tokens joined by `AND`: requires at least one searchable alphanumeric token (filter-only or punctuation-only queries exit `2`; use `nt list` for filter-only), with no fuzzy search, no relevance ranking, and **no prefix/substring matching** (`owner` does not match `ownership`).
   - Punctuation splits tokens (`ownership-borrow` searches `ownership` AND `borrow`); Latin diacritics fold (`cafe` matches `café`).
 
 ## Capturing & Mutating Notes
@@ -117,15 +117,15 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
   nt link <id> +<target-1> -<target-2> if-rev:<rev>
   nt rm <id1> <id2>
   ```
-  `tag` and `link` accept multiple `+`/`-` operations atomically in one transaction and one revision (with optional trailing `if-rev:<rev>`).
+  `tag` and `link` accept multiple `+`/`-` operations atomically in one transaction and one revision (with optional trailing `if-rev:<rev>`), rejecting conflicting `+`/`-` operations on the same tag or target (exit `2`).
 - **Atomic batch mutations via `id:-`** (`move`, `tag`, `rm` only — not `link`):
   ```sh
   ids=$(nt list ids collection:inbox tag:done)
   [ -n "$ids" ] && printf '%s\n' "$ids" | nt move id:- archive
   [ -n "$ids" ] && printf '%s\n' "$ids" | nt tag id:- -todo +done
   ```
-  - Runs in one transaction with one shared revision; skips already-matching notes without touching them.
-  - Unlike `read id:-`, mutations with `id:-` reject empty stdin, blank lines, duplicates, missing IDs (rolling back the entire batch), and `if-rev:`.
+  - Runs in one transaction with one shared revision; skips already-matching notes without touching them (stdout `<count>` reports requested IDs, not changed IDs).
+  - Unlike `read id:-` (which allows empty stdin, duplicates, and missing IDs), mutations with `id:-` reject empty stdin, duplicates, missing IDs (rolling back the entire batch), and `if-rev:`. Both reject blank lines and malformed IDs.
 - **No-op & link semantics:**
   - `edit` with an identical body (after CRLF→LF) does not bump `updated` or `revision`, while still checking `if-rev:`.
   - Re-applying an existing collection/tag/link or removing an absent tag/link is a no-op.

@@ -113,10 +113,11 @@ not:<filter>
 limit:<positive-integer>
 ```
 
-Expressions are combined with AND. Timestamp bounds are inclusive. `not:` wraps
-one structured filter. `limit:` cannot repeat or be negated; without it, every
-match is returned. Unknown lowercase field expressions and malformed values are
-errors.
+Expressions are combined with AND. Timestamp bounds are inclusive.
+`collection:<path>/*` matches `<path>` and any descendant `<path>/...` without
+matching sibling prefixes such as `workshop`. `not:` wraps one structured
+filter. `limit:` cannot repeat or be negated; without it, every match is
+returned. Unknown lowercase field expressions and malformed values are errors.
 
 For `read`, repeated `id:<id>` expressions containing full canonical IDs form
 one arbitrary-ID batch and are combined with OR before any other filters are
@@ -129,12 +130,14 @@ Command-line length is platform-dependent, so large arbitrary-ID batches can
 use `id:-` and provide one full canonical ID per stdin line:
 
 ```sh
-nt list tag:rust | cut -f1 | jq -r . | nt read id:-
+nt list ids tag:rust | nt read id:-
 ```
 
 `id:-` can appear once and composes with explicit IDs and other filters. Empty
-stdin, blank lines, and malformed IDs are errors. The stdin form has the same
-deduplication, missing-ID, ordering, and limit semantics as argument IDs.
+stdin returns no records and exits `0` (while still honoring any explicit full
+`id:<id>` arguments, validating filters, and checking storage). Blank lines and
+malformed IDs are errors. The stdin form has the same deduplication, missing-ID,
+ordering, and limit semantics as argument IDs.
 
 `links-to:<target>` returns notes that point to the target.
 `linked-from:<source>` returns notes pointed to by the source. Both require full
@@ -142,7 +145,9 @@ note IDs and inspect only direct edges.
 
 Lexical terms search note titles and bodies. They are split into Unicode
 letter-or-digit tokens, deduplicated, and matched as full-text search (FTS)
-literals. Matching uses complete tokens, case folding, and SQLite's supported
+literals. In `find`, place `--` before literal search terms that contain colons
+(such as URLs or `key:value` tokens) so they are not parsed as filters.
+Matching uses complete tokens, case folding, and SQLite's supported
 Latin-diacritic removal. There is no raw FTS syntax, prefix expansion, ranking,
 fuzzy matching, or semantic search.
 
@@ -166,9 +171,11 @@ the count is a JSON number:
 ```
 
 Each note occupies one physical line. TTY output adds an aligned header, removes
-JSON quoting, and visibly escapes title control characters. `list tags` and
-`list collections` return distinct values in lexical order, with a TTY header
-or one JSON string per redirected line.
+JSON quoting, and visibly escapes title control characters. `list ids
+[filter...]` streams matching canonical UUIDv7 IDs in canonical order with an
+`id` header on TTY or one bare UUIDv7 per redirected line for direct piping into
+`id:-`. `list tags` and `list collections` return distinct values in lexical
+order, with a TTY header or one JSON string per redirected line.
 
 Redirected note results stream as rows are read. A downstream pipe closing early
 is successful; other output failures are errors.
@@ -199,6 +206,9 @@ operating system's command-line length.
 
 ### Change Output
 
+`changes head` prints the current global integer revision (`0` on a fresh
+database) as a single line for O(1) cursor bootstrap.
+
 `changes since:<revision>` returns every canonical note change committed
 strictly after the supplied nonnegative global revision. Revision zero reads the
 complete retained feed. Results are ordered by `revision ASC, id ASC` and are
@@ -227,19 +237,21 @@ revision.
 
 ```text
 nt move <id> <collection> [if-rev:<revision>]    -> moved <id> <collection>
-nt tag <id> <+tag|-tag> [if-rev:<revision>]      -> tagged <id> <operation>
-nt link <id> <+id|-id> [if-rev:<revision>]       -> linked <id> <operation>
-nt rm <id...>                                      -> removed <count>
-nt move id:- <collection>                          -> moved <count> <collection>
-nt tag id:- <+tag|-tag>                            -> tagged <count> <operation>
-nt rm id:-                                         -> removed <count>
+nt tag <id> <+tag|-tag>... [if-rev:<revision>]   -> tagged <id> <ops...>
+nt link <id> <+id|-id>... [if-rev:<revision>]    -> linked <id> <ops...>
+nt rm <id...>                                    -> removed <count>
+nt move id:- <collection>                        -> moved <count> <collection>
+nt tag id:- <+tag|-tag>...                       -> tagged <count> <ops...>
+nt rm id:-                                       -> removed <count>
 ```
 
-These changes are transactional. Adding an existing set value or removing a
-missing one succeeds without changing `updated`. Links are directional;
-self-links are errors, and a real link change updates only its source note. Link
-addition requires an existing target. Removing a valid target ID that is not
-stored succeeds as a no-op.
+These changes are transactional. `tag` and `link` apply one or more `+`/`-`
+operations atomically in one transaction and one revision, and reject
+conflicting `+`/`-` operations on the same tag or target. Adding an existing
+set value or removing a missing one succeeds without changing `updated`. Links
+are directional; self-links are errors, and a real link change updates only its
+source note. Link addition requires an existing target. Removing a valid target
+ID that is not stored succeeds as a no-op.
 
 Single-note `edit`, `move`, `tag`, and `link` accept an optional positive
 `if-rev:<revision>` precondition. The revision is the whole-note `revision`
@@ -265,8 +277,8 @@ notes are errors. Input is completely read and syntactically validated before a
 write transaction is opened; every referenced note is then validated before
 any canonical mutation. A failure changes nothing.
 
-One batch applies one collection, one tag operation, or removal to the complete
-input set in one SQLite transaction. Tag and move notes already satisfying the
+One batch applies one collection, one or more tag operations, or removal to the
+complete input set in one SQLite transaction. Tag and move notes already satisfying the
 request remain untouched. If other notes change, only those notes receive the
 batch revision and `metadata` rows. An all-no-op tag or move batch allocates no
 revision. Removal emits `remove` for each deleted note and one deduplicated
