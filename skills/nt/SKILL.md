@@ -29,23 +29,24 @@ Inspect taxonomy and compact summaries before loading full note bodies:
 nt list tags
 nt list collections
 nt list limit:50
-nt list collection:work/nt tag:rust not:tag:archived limit:50
-nt find 'sqlite wal' tag:rust limit:20
+nt list collection:work/* tag:rust not:tag:archived limit:50
+nt find tag:rust -- 'sqlite wal'
 ```
 
 When stdout is piped/redirected:
 - `list tags` / `list collections` emit one JSON string per line.
+- `list ids [filter...]` emits one **bare** canonical UUIDv7 per line (no quotes) — pipes directly into `id:-` with zero `jq`:
+  ```sh
+  nt list ids collection:work/* tag:rust | nt read id:-
+  ```
 - `list` / `find` stream headerless **JSON-encoded TSV** (one physical line per note):
   ```text
   "<id>"\t"<updated>"\t"<collection>"\t"<title>"\t["tag1","tag2"]\t<outgoing_count>
   ```
-- **Decode TSV fields before piping back to `nt`** (naive `cut -f1` leaves quotes around the UUID, which `nt` rejects).
-- **Guard against empty stdin before `id:-`** (`id:-` exits `2` on empty input):
-
-```sh
-ids=$(nt find sqlite tag:rust | jq -Rr 'split("\t")[0] | fromjson')
-[ -n "$ids" ] && printf '%s\n' "$ids" | nt read id:-
-```
+  Decode TSV IDs before piping from `find` into `id:-` (`cut -f1` leaves quotes around the UUID):
+  ```sh
+  nt find tag:rust -- sqlite | jq -Rr 'split("\t")[0] | fromjson' | nt read id:-
+  ```
 
 Redirected `list`, `find`, `read`, and `changes` stream rows and exit `0` cleanly on early pipe close (e.g. `| head -n 20`), though SQL-backed `limit:<n>` is preferred.
 
@@ -57,7 +58,7 @@ Redirected `list`, `find`, `read`, and `changes` stream rows and exit `0` cleanl
   ```
 - **Complete filtered notes (JSONL when redirected):**
   ```sh
-  nt read collection:work/nt limit:20
+  nt read collection:work/* limit:20
   ```
   Fields: `id`, `created`, `updated`, `revision`, `collection`, `title`, `tags`, `links`, `body`.
 - **Arbitrary-ID OR-batching:** Repeating full 36-char `id:<uuid>` in `nt read` combines them with **OR** (and still ANDs other filters like `tag:` or `collection:`). Duplicates collapse, missing IDs are silently omitted, and order stays `updated DESC, id DESC`:
@@ -65,16 +66,17 @@ Redirected `list`, `find`, `read`, and `changes` stream rows and exit `0` cleanl
   nt read id:<id1> id:<id2> id:<id3>
   ```
   (Shorter `id:<prefix>` values remain normal AND filters.)
-- **Large read batches via `id:-`:** One full UUID per stdin line avoids OS argv limits and composes with other filters (`nt read id:- tag:rust limit:50`).
+- **Large read batches via `id:-`:** One full UUID per stdin line avoids OS argv limits and composes with other filters (`nt read id:- tag:rust limit:50`). Empty stdin returns 0 lines and exits `0`.
 
-## Query Filters & Lexical Gotchas
+## Query Filters & Lexical Rules
 
-Supported filters in `list`, `read`, and `find` (combined with AND):
+Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
 
 | Filter | Meaning |
 | --- | --- |
 | `id:<prefix>` | Index-backed UUIDv7 prefix match (include hyphens where reached) |
 | `collection:<path>` | Exact collection match |
+| `collection:<path>/*` | Subtree match (`<path>` and any descendant `<path>/...`) |
 | `tag:<tag>` | Has tag |
 | `links-to:<target-id>` | Backlinks: notes pointing to `<target-id>` |
 | `linked-from:<source-id>` | Outgoing targets: notes pointed to by `<source-id>` |
@@ -87,8 +89,8 @@ Supported filters in `list`, `read`, and `find` (combined with AND):
   ```sh
   nt list created-since:2026-10-01T00:00:00Z not:created-since:2026-11-01T00:00:00Z
   ```
-- **`nt find` lexical rules & the `:` trap:**
-  - Any token with lowercase ASCII letters/`-` before `:` (e.g. `https://example.com`, `error:timeout`, `title:storage`) is parsed as a **filter** and fails with exit `2`. Split on `:` and search alphanumeric tokens instead (`nt find example com`, `nt find error timeout`).
+- **`nt find` lexical rules & `--`:**
+  - Always put `--` before arbitrary user search text that may contain colons (e.g. `nt find tag:rust -- https://example.com error:timeout`). Without `--`, lowercase-prefix tokens with `:` are parsed as filters and fail with exit `2`.
   - Terms are literal complete tokens joined by `AND`: no fuzzy search, no relevance ranking, and **no prefix/substring matching** (`owner` does not match `ownership`).
   - Punctuation splits tokens (`ownership-borrow` searches `ownership` AND `borrow`); Latin diacritics fold (`cafe` matches `café`).
 
@@ -111,19 +113,19 @@ Supported filters in `list`, `read`, and `find` (combined with AND):
   ```sh
   printf '%s\n' '# Updated' '' 'New body.' | nt edit <id> if-rev:<rev>
   nt move <id> work/archive if-rev:<rev>
-  nt tag <id> +reviewed if-rev:<rev>
-  nt tag <id> -draft if-rev:<rev>
-  nt link <id> +<target-id> if-rev:<rev>
-  nt link <id> -<target-id> if-rev:<rev>
+  nt tag <id> -draft +reviewed +rust if-rev:<rev>
+  nt link <id> +<target-1> -<target-2> if-rev:<rev>
   nt rm <id1> <id2>
   ```
+  `tag` and `link` accept multiple `+`/`-` operations atomically in one transaction and one revision (with optional trailing `if-rev:<rev>`).
 - **Atomic batch mutations via `id:-`** (`move`, `tag`, `rm` only — not `link`):
   ```sh
-  ids=$(nt list collection:inbox tag:done | jq -Rr 'split("\t")[0] | fromjson')
+  ids=$(nt list ids collection:inbox tag:done)
   [ -n "$ids" ] && printf '%s\n' "$ids" | nt move id:- archive
+  [ -n "$ids" ] && printf '%s\n' "$ids" | nt tag id:- -todo +done
   ```
   - Runs in one transaction with one shared revision; skips already-matching notes without touching them.
-  - Unlike `read id:-`, any missing, invalid, or duplicate ID rolls back the entire batch; empty stdin, blank lines, and `if-rev:` are rejected.
+  - Unlike `read id:-`, mutations with `id:-` reject empty stdin, blank lines, duplicates, missing IDs (rolling back the entire batch), and `if-rev:`.
 - **No-op & link semantics:**
   - `edit` with an identical body (after CRLF→LF) does not bump `updated` or `revision`, while still checking `if-rev:`.
   - Re-applying an existing collection/tag/link or removing an absent tag/link is a no-op.
@@ -135,14 +137,15 @@ Supported filters in `list`, `read`, and `find` (combined with AND):
   - `add` → `saved <id>`
   - `edit` → `updated <id>`
   - `move` → `moved <id> <collection>` | `moved <count> <collection>` (`id:-`)
-  - `tag` → `tagged <id> <op>` | `tagged <count> <op>` (`id:-`)
-  - `link` → `linked <id> <op>`
+  - `tag` → `tagged <id> <ops...>` | `tagged <count> <ops...>` (`id:-`)
+  - `link` → `linked <id> <ops...>`
   - `rm` → `removed <count>`
 
 ## Incremental Sync & Concurrency
 
 ```sh
-nt changes since:0
+cursor=$(nt changes head)       # O(1) current global revision
+nt changes since:"$cursor"      # changes strictly after cursor
 ```
 
 - Streams JSONL `{revision, operation, id}` (`add` | `edit` | `metadata` | `remove`) strictly after `<revision>`.
@@ -151,7 +154,7 @@ nt changes since:0
 
 ## Exit Codes
 
-- `0` — Success (including clean early pipe close).
+- `0` — Success (including clean early pipe close and empty `read id:-`).
 - `1` — Operational/storage/IO error (including committed-but-output-failed).
 - `2` — Invalid input, syntax, or validation error (fix arguments; do not retry unchanged).
 - `3` — Missing database (`nt init` needed) or note not found.

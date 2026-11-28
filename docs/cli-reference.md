@@ -23,16 +23,18 @@ nt init skills
 nt add [metadata...] [-- body...]
 nt show <id>
 nt list [filter...]
+nt list ids [filter...]
 nt list tags
 nt list collections
 nt read [filter...]
 nt changes since:<revision>
-nt find <term-or-filter...>
+nt changes head
+nt find <term-or-filter...> [-- terms...]
 nt rm <id...>
 nt edit <id> [if-rev:<revision>] [-- body...]
 nt move <id> <collection> [if-rev:<revision>]
-nt tag <id> <+tag|-tag> [if-rev:<revision>]
-nt link <id> <+id|-id> [if-rev:<revision>]
+nt tag <id> <+tag|-tag>... [if-rev:<revision>]
+nt link <id> <+id|-id>... [if-rev:<revision>]
 nt help [command...]
 ```
 
@@ -101,6 +103,7 @@ expressions plus one or more lexical terms:
 ```text
 id:<prefix>
 collection:<path>
+collection:<path>/*
 tag:<tag>
 links-to:<id>
 linked-from:<id>

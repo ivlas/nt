@@ -23,16 +23,16 @@ fn topic_text(key: &str) -> Result<&'static str> {
             "nt show <id>\n\nPrint the exact canonical note body for one full UUIDv7 ID with no wrapper or added newline.\n",
         ),
         "list" => Ok(
-            "nt list [filter...]\nnt list tags\nnt list collections\n\nList complete note summaries or current metadata values.\nFilters (AND): id:<prefix>, collection:<path>, tag:<tag>, links-to:<id>, linked-from:<id>, created-since:<ts>, updated-since:<ts>, not:<filter>, limit:<n>.\nRedirected output is headerless JSON-encoded TSV (or JSON strings for tags/collections).\n",
+            "nt list [filter...]\nnt list ids [filter...]\nnt list tags\nnt list collections\n\nList complete note summaries, bare canonical IDs (one per line for piping to id:-), or current metadata values.\nFilters (AND): id:<prefix>, collection:<path|path/*>, tag:<tag>, links-to:<id>, linked-from:<id>, created-since:<ts>, updated-since:<ts>, not:<filter>, limit:<n>.\nRedirected output is headerless JSON-encoded TSV for summaries, bare UUIDv7 lines for ids, and JSON strings for tags/collections.\n",
         ),
         "read" => Ok(
-            "nt read [filter...]\n\nStream complete notes selected by the same structured filters as nt list.\nRepeat full 36-char id:<id> expressions to OR-batch arbitrary notes, or use id:- with one full ID per stdin line. Duplicates and missing IDs are omitted; output is ordered by updated DESC, id DESC. Redirected output is JSONL.\n",
+            "nt read [filter...]\n\nStream complete notes selected by the same structured filters as nt list.\nRepeat full 36-char id:<id> expressions to OR-batch arbitrary notes, or use id:- with one full ID per stdin line (empty stdin returns 0 lines). Duplicates and missing IDs are omitted; output is ordered by updated DESC, id DESC. Redirected output is JSONL.\n",
         ),
         "changes" => Ok(
-            "nt changes since:<revision>\n\nStream canonical note changes (add, edit, metadata, remove) committed strictly after a global revision. Multiple rows may share a revision; checkpoint after consuming all rows for a revision. Redirected output is JSONL.\n",
+            "nt changes since:<revision>\nnt changes head\n\nStream canonical note changes (add, edit, metadata, remove) committed strictly after a global revision, or print the current global revision with 'head'. Multiple rows may share a revision; checkpoint after consuming all rows for a revision. Redirected output is JSONL.\n",
         ),
         "find" => Ok(
-            "nt find <term-or-filter...>\n\nSearch note summaries using literal complete FTS5 tokens (AND) and structured filters (id:, collection:, tag:, links-to:, linked-from:, created-since:, updated-since:, not:, limit:).\nNo prefix, fuzzy, or negated search terms. Redirected output is headerless JSON-encoded TSV.\n",
+            "nt find <term-or-filter...> [-- terms...]\n\nSearch note summaries using literal complete FTS5 tokens (AND) and structured filters (id:, collection:<path|path/*>, tag:, links-to:, linked-from:, created-since:, updated-since:, not:, limit:).\nUse '--' before terms containing colons so they are never parsed as filters. No prefix, fuzzy, or negated search terms. Redirected output is headerless JSON-encoded TSV.\n",
         ),
         "rm" => Ok(
             "nt rm <id...>\nnt rm id:-\n\nRemove one or more notes atomically and clean up incoming/outgoing links. id:- reads one canonical UUIDv7 per stdin line. Prints 'removed <count>'.\n",
@@ -44,10 +44,10 @@ fn topic_text(key: &str) -> Result<&'static str> {
             "nt move <id> <collection> [if-rev:<revision>]\nnt move id:- <collection>\n\nMove one note, or an atomic stdin batch of canonical IDs, to one collection. Use if-rev:<n> only for a single note. Prints 'moved <id|count> <collection>'.\n",
         ),
         "tag" => Ok(
-            "nt tag <id> <+tag|-tag> [if-rev:<revision>]\nnt tag id:- <+tag|-tag>\n\nAdd or remove one tag on a single note or an atomic stdin batch of canonical IDs. Use if-rev:<n> only for a single note. Prints 'tagged <id|count> <op>'.\n",
+            "nt tag <id> <+tag|-tag>... [if-rev:<revision>]\nnt tag id:- <+tag|-tag>...\n\nApply one or more tag operations atomically to a single note or an stdin batch of canonical IDs. Use if-rev:<n> only for a single note. Prints 'tagged <id|count> <ops...>'.\n",
         ),
         "link" => Ok(
-            "nt link <id> <+id|-id> [if-rev:<revision>]\n\nAdd or remove one directional note link (no self-links; +<id> requires target to exist). Use if-rev:<n> to reject stale mutations. Prints 'linked <id> <op>'.\n",
+            "nt link <id> <+id|-id>... [if-rev:<revision>]\n\nApply one or more directional note link operations atomically (no self-links; +<id> requires target to exist). Use if-rev:<n> to reject stale mutations. Prints 'linked <id> <ops...>'.\n",
         ),
         "help" => Ok(
             "nt help [command...]\n\nShow command help. Exit codes: 0 ok, 1 operational error, 2 invalid input, 3 missing db or note, 4 retryable conflict/busy.\n",
@@ -64,21 +64,21 @@ Usage:
   nt <command> [args...]
 
 Commands:
-  init [skills]                        initialize canonical storage or agent skills
-  add [metadata...] [-- body...]       add a CommonMark note
-  show <id>                            print one exact body
-  list [filter...]|tags|collections    list note summaries or metadata values
-  read [filter...]                     stream complete notes
-  changes since:<revision>             stream canonical changes
-  find <term-or-filter...>             search note summaries
-  rm <id...>|id:-                      remove notes atomically
-  edit <id> [if-rev:<n>] [-- body...]  replace one body
-  move <id> <collection> [if-rev:<n>]  move one note
-  move id:- <collection>               move an stdin batch
-  tag <id> <+tag|-tag> [if-rev:<n>]    change one tag
-  tag id:- <+tag|-tag>                 change one tag for an stdin batch
-  link <id> <+id|-id> [if-rev:<n>]     change one directional link
-  help [command...]                    show command help
+  init [skills]                          initialize canonical storage or agent skills
+  add [metadata...] [-- body...]         add a CommonMark note
+  show <id>                              print one exact body
+  list [filter...]|ids|tags|collections  list summaries, IDs, or metadata values
+  read [filter...]                       stream complete notes
+  changes since:<revision>|head          stream changes or print current revision
+  find <term-or-filter...> [-- terms...] search note summaries
+  rm <id...>|id:-                        remove notes atomically
+  edit <id> [if-rev:<n>] [-- body...]    replace one body
+  move <id> <collection> [if-rev:<n>]    move one note
+  move id:- <collection>                 move an stdin batch
+  tag <id> <+tag|-tag>... [if-rev:<n>]   change tags atomically
+  tag id:- <+tag|-tag>...                change tags for an stdin batch
+  link <id> <+id|-id>... [if-rev:<n>]    change directional links atomically
+  help [command...]                      show command help
 "#;
 
 #[cfg(test)]

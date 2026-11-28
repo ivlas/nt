@@ -42,15 +42,15 @@ The canonical command contract is `docs/cli-reference.md`:
 - `nt init [skills]`
 - `nt add [metadata...] [-- body...]`
 - `nt show <id>`
-- `nt list [filter...]|tags|collections`
+- `nt list [filter...]|ids|tags|collections`
 - `nt read [filter...]`
-- `nt changes since:<revision>`
-- `nt find <term-or-filter...>`
+- `nt changes since:<revision>|head`
+- `nt find <term-or-filter...> [-- terms...]`
 - `nt rm <id...>`
 - `nt edit <id> [if-rev:<revision>] [-- body...]`
 - `nt move <id> <collection> [if-rev:<revision>]`
-- `nt tag <id> <+tag|-tag> [if-rev:<revision>]`
-- `nt link <id> <+id|-id> [if-rev:<revision>]`
+- `nt tag <id> <+tag|-tag>... [if-rev:<revision>]`
+- `nt link <id> <+id|-id>... [if-rev:<revision>]`
 - `nt help [command...]`
 
 Avoid broader commands or hidden runtime management until concrete usage proves
