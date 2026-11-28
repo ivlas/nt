@@ -132,6 +132,7 @@ Command-line length is platform-dependent, so large arbitrary-ID batches can
 use `id:-` and provide one full canonical ID per stdin line:
 
 ```sh
+set -o pipefail
 nt list ids tag:rust | nt read id:-
 ```
 

@@ -155,6 +155,12 @@ impl Repository {
         operations: &[AddOrRemove<NoteId>],
         if_revision: Option<u64>,
     ) -> Result<bool> {
+        let collapsed = collapse_operations(operations, "link operation")?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let source_pk = note_pk(&transaction, id)?;
+        ensure_note_revision(&transaction, id, if_revision)?;
         for operation in operations {
             let target = match operation {
                 AddOrRemove::Add(target) | AddOrRemove::Remove(target) => target,
@@ -163,12 +169,6 @@ impl Repository {
                 return Err(NtError::SelfLink);
             }
         }
-        let collapsed = collapse_operations(operations, "link operation")?;
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let source_pk = note_pk(&transaction, id)?;
-        ensure_note_revision(&transaction, id, if_revision)?;
         let mut changed = false;
         for (target, is_add) in collapsed {
             let affected = if is_add {

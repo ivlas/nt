@@ -1188,6 +1188,20 @@ fn multi_op_tag_and_link_enforce_atomicity_noops_conflicts_and_preconditions() {
     assert_eq!(partial_link.status.code(), Some(3));
     assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
 
+    // Single-operation self-links preserve source and revision error precedence.
+    let missing_source = run(
+        home.path(),
+        &["link", missing, &format!("+{missing}")],
+        None,
+    );
+    assert_eq!(missing_source.status.code(), Some(3));
+    let stale_self_link = run(
+        home.path(),
+        &["link", &source, &format!("+{source}"), "if-rev:99"],
+        None,
+    );
+    assert_eq!(stale_self_link.status.code(), Some(4));
+
     // Self-link in a non-first op fails with exit 2 and commits nothing.
     let self_link = run(
         home.path(),

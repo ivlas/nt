@@ -120,9 +120,10 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
   `tag` and `link` accept multiple `+`/`-` operations atomically in one transaction and one revision (with optional trailing `if-rev:<rev>`), rejecting conflicting `+`/`-` operations on the same tag or target (exit `2`). `rm` is also all-or-nothing (rejecting duplicates or missing IDs without deleting anything).
 - **Atomic batch mutations via `id:-`** (`move`, `tag`, `rm` only — not `link`):
   ```sh
-  ids=$(nt list ids collection:inbox tag:done)
-  [ -n "$ids" ] && printf '%s\n' "$ids" | nt move id:- archive
-  [ -n "$ids" ] && printf '%s\n' "$ids" | nt tag id:- -todo +done
+  if ids=$(nt list ids collection:inbox tag:done) && [ -n "$ids" ]; then
+    printf '%s\n' "$ids" | nt move id:- archive
+    printf '%s\n' "$ids" | nt tag id:- -todo +done
+  fi
   ```
   - Runs in one transaction with one shared revision; skips already-matching notes without touching them (stdout `<count>` reports requested IDs, not changed IDs).
   - Unlike `read id:-` (which allows empty stdin, duplicates, and missing IDs), mutations with `id:-` reject empty stdin, duplicates, missing IDs (rolling back the entire batch), and `if-rev:`. Both reject blank lines and malformed IDs.
