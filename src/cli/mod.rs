@@ -48,8 +48,9 @@ pub enum Command {
         cursor: String,
     },
     Find {
+        #[arg(allow_hyphen_values = true, value_terminator = "--")]
         expressions: Vec<String>,
-        #[arg(last = true, allow_hyphen_values = true)]
+        #[arg(allow_hyphen_values = true)]
         terms: Vec<String>,
     },
     Rm {
@@ -119,6 +120,7 @@ mod tests {
             &["nt", "changes", "since:0"],
             &["nt", "changes", "head"],
             &["nt", "find", "sqlite", "tag:rust"],
+            &["nt", "find", "sqlite", "-wal"],
             &[
                 "nt",
                 "find",
@@ -152,6 +154,26 @@ mod tests {
         for case in cases {
             Cli::try_parse_from(*case).unwrap_or_else(|error| panic!("{case:?}: {error}"));
         }
+    }
+
+    #[test]
+    fn find_preserves_hyphen_expressions_and_separator_terms() {
+        let cli = Cli::parse_from([
+            "nt",
+            "find",
+            "sqlite",
+            "-wal",
+            "--",
+            "error:timeout",
+            "-flag",
+        ]);
+
+        assert!(matches!(
+            cli.command,
+            Some(Command::Find { expressions, terms })
+                if expressions == ["sqlite", "-wal"]
+                    && terms == ["error:timeout", "-flag"]
+        ));
     }
 
     #[test]

@@ -55,7 +55,9 @@ absolute.
 `nt init skills` installs the `nt` agent skill at
 `$HOME/.agents/skills/nt/SKILL.md` without touching storage. If the file
 already exists, `nt init skills` does not overwrite it and prints
-`already installed <path>`; remove the file manually to reinstall.
+`already installed <path>`; remove the file manually to reinstall. Directories,
+dangling symlinks, and other entries that do not resolve to a regular file are
+errors and are preserved.
 
 Ordinary commands never create or repair storage. They require application ID
 `0x4e544e54`, schema version `6`, and the expected schema definitions. This
@@ -146,8 +148,8 @@ note IDs and inspect only direct edges.
 Lexical terms search note titles and bodies. They are split into Unicode
 letter-or-digit tokens, deduplicated, and matched as full-text search (FTS)
 literals. In `find`, place `--` before literal search terms that contain colons
-or begin with a hyphen (such as URLs, `key:value` tokens, or `-1`) so they are
-not parsed as filters or flags.
+(such as URLs or `key:value` tokens) so they are not parsed as filters.
+Hyphen-prefixed terms such as `-1` are accepted before or after `--`.
 Matching uses complete tokens, case folding, and SQLite's supported
 Latin-diacritic removal. There is no raw FTS syntax, prefix expansion, ranking,
 fuzzy matching, or semantic search.

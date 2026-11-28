@@ -90,7 +90,7 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
   nt list created-since:2026-10-01T00:00:00Z not:created-since:2026-11-01T00:00:00Z
   ```
 - **`nt find` lexical rules & `--`:**
-  - Always put `--` before arbitrary user search text that may contain colons or leading hyphens (e.g. `nt find tag:rust -- https://example.com error:timeout -1`). Without `--`, lowercase-prefix tokens with `:` are parsed as filters and leading `-` tokens are rejected as flags (exit `2`).
+  - Put `--` before arbitrary user search text that may contain colons (e.g. `nt find tag:rust -- https://example.com error:timeout -1`). Without `--`, lowercase-prefix tokens with `:` are parsed as filters. Hyphen-prefixed terms such as `-1` are accepted before or after `--`.
   - Searches titles and bodies using literal complete tokens joined by `AND`: requires at least one searchable alphanumeric token (filter-only or punctuation-only queries exit `2`; use `nt list` for filter-only), with no fuzzy search, no relevance ranking, and **no prefix/substring matching** (`owner` does not match `ownership`).
   - Punctuation splits tokens (`ownership-borrow` searches `ownership` AND `borrow`); Latin diacritics fold (`cafe` matches `café`).
 

@@ -1357,20 +1357,34 @@ fn multi_op_commands_validate_operation_lists_and_collapse_duplicate_ops() {
 }
 
 #[test]
-fn find_rejects_empty_queries_and_requires_separator_for_hyphen_terms() {
+fn find_rejects_empty_queries_and_accepts_hyphen_terms_with_or_without_separator() {
     let home = tempfile::tempdir().unwrap();
     success(home.path(), &["init"], None);
-    let id = add(home.path(), "# Terms\n-1 -flag error:timeout", &[]);
+    let id = add(
+        home.path(),
+        "# Terms\nsqlite -wal -1 -flag error:timeout",
+        &[],
+    );
+    let sqlite_only = add(home.path(), "# Other\nsqlite", &[]);
 
-    for arguments in [&["find"][..], &["find", "--"][..], &["find", "-flag"][..]] {
+    for arguments in [&["find"][..], &["find", "--"][..]] {
         let output = run(home.path(), arguments, None);
         assert_eq!(output.status.code(), Some(2), "nt {arguments:?}");
         assert!(output.stdout.is_empty());
     }
-    for term in ["-1", "-flag", "error:timeout"] {
-        let output = success(home.path(), &["find", "--", term], None);
-        assert!(output.contains(&id), "missing {id} for term {term}");
+
+    let combined = success(home.path(), &["find", "sqlite", "-wal"], None);
+    assert!(combined.contains(&id));
+    assert!(!combined.contains(&sqlite_only));
+
+    for term in ["-1", "-flag"] {
+        for arguments in [&["find", term][..], &["find", "--", term][..]] {
+            let output = success(home.path(), arguments, None);
+            assert!(output.contains(&id), "missing {id} for nt {arguments:?}");
+        }
     }
+    let output = success(home.path(), &["find", "--", "error:timeout"], None);
+    assert!(output.contains(&id));
 }
 
 #[test]

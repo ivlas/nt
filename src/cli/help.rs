@@ -32,7 +32,7 @@ fn topic_text(key: &str) -> Result<&'static str> {
             "nt changes since:<revision>\nnt changes head\n\nStream canonical note changes (add, edit, metadata, remove) committed strictly after a global revision, or print the current global revision with 'head'. Multiple rows may share a revision; checkpoint after consuming all rows for a revision. Redirected output is JSONL.\n",
         ),
         "find" => Ok(
-            "nt find <term-or-filter...> [-- terms...]\n\nSearch note summaries using literal complete FTS5 tokens (AND) and structured filters (id:, collection:<path|path/*>, tag:, links-to:, linked-from:, created-since:, updated-since:, not:, limit:).\nUse '--' before terms containing colons or leading hyphens so they are never parsed as filters or flags. No prefix, fuzzy, or negated search terms. Redirected output is headerless JSON-encoded TSV.\n",
+            "nt find <term-or-filter...> [-- terms...]\n\nSearch note summaries using literal complete FTS5 tokens (AND) and structured filters (id:, collection:<path|path/*>, tag:, links-to:, linked-from:, created-since:, updated-since:, not:, limit:).\nUse '--' before terms containing colons so they are treated literally; hyphen-prefixed terms work with or without it. No prefix, fuzzy, or negated search terms. Redirected output is headerless JSON-encoded TSV.\n",
         ),
         "rm" => Ok(
             "nt rm <id...>\nnt rm id:-\n\nRemove one or more notes atomically and clean up incoming/outgoing links. id:- reads one canonical UUIDv7 per stdin line. Prints 'removed <count>'.\n",

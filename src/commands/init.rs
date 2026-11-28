@@ -43,10 +43,8 @@ pub(super) fn init(app: &mut App<'_>, target: Option<InitTarget>) -> Result<()> 
 }
 
 fn install_skill_at(skill_path: &Path) -> Result<SkillInstallOutcome> {
-    match fs::symlink_metadata(skill_path) {
-        Ok(_) => return Ok(SkillInstallOutcome::AlreadyInstalled),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(NtError::path_io("inspect skill path", skill_path, error)),
+    if regular_skill_file_exists(skill_path)? {
+        return Ok(SkillInstallOutcome::AlreadyInstalled);
     }
 
     let skill_dir = skill_path.parent().ok_or(NtError::InvalidDatabasePath)?;
@@ -63,7 +61,15 @@ fn install_skill_at(skill_path: &Path) -> Result<SkillInstallOutcome> {
     match temporary.persist_noclobber(skill_path) {
         Ok(_) => Ok(SkillInstallOutcome::Installed),
         Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
-            Ok(SkillInstallOutcome::AlreadyInstalled)
+            if regular_skill_file_exists(skill_path)? {
+                Ok(SkillInstallOutcome::AlreadyInstalled)
+            } else {
+                Err(NtError::path_io(
+                    "install skill file",
+                    skill_path,
+                    error.error,
+                ))
+            }
         }
         Err(error) => Err(NtError::path_io(
             "install skill file",
@@ -71,6 +77,36 @@ fn install_skill_at(skill_path: &Path) -> Result<SkillInstallOutcome> {
             error.error,
         )),
     }
+}
+
+fn regular_skill_file_exists(skill_path: &Path) -> Result<bool> {
+    match fs::metadata(skill_path) {
+        Ok(metadata) if metadata.is_file() => Ok(true),
+        Ok(_) => Err(invalid_skill_file(skill_path)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match fs::symlink_metadata(skill_path) {
+                Ok(_) => Err(invalid_skill_file(skill_path)),
+                Err(symlink_error) if symlink_error.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(symlink_error) => Err(NtError::path_io(
+                    "inspect skill path",
+                    skill_path,
+                    symlink_error,
+                )),
+            }
+        }
+        Err(error) => Err(NtError::path_io("inspect skill path", skill_path, error)),
+    }
+}
+
+fn invalid_skill_file(skill_path: &Path) -> NtError {
+    NtError::path_io(
+        "inspect skill path",
+        skill_path,
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "skill path does not resolve to a regular file",
+        ),
+    )
 }
 
 #[cfg(test)]
@@ -99,6 +135,33 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&skill_path).unwrap(),
             "custom user skill"
+        );
+    }
+
+    #[test]
+    fn rejects_a_skill_directory_without_replacing_it() {
+        let home = tempfile::tempdir().unwrap();
+        let skill_path = home.path().join(".agents/skills/nt/SKILL.md");
+        fs::create_dir_all(&skill_path).unwrap();
+
+        assert_eq!(install_skill_at(&skill_path).unwrap_err().exit_code(), 1);
+        assert!(skill_path.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_a_dangling_skill_symlink_without_replacing_it() {
+        let home = tempfile::tempdir().unwrap();
+        let skill_path = home.path().join(".agents/skills/nt/SKILL.md");
+        fs::create_dir_all(skill_path.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(home.path().join("missing"), &skill_path).unwrap();
+
+        assert_eq!(install_skill_at(&skill_path).unwrap_err().exit_code(), 1);
+        assert!(
+            fs::symlink_metadata(&skill_path)
+                .unwrap()
+                .file_type()
+                .is_symlink()
         );
     }
 
