@@ -85,6 +85,7 @@ fn regular_skill_file_exists(skill_path: &Path) -> Result<bool> {
         Ok(_) => Err(invalid_skill_file(skill_path)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             match fs::symlink_metadata(skill_path) {
+                Ok(metadata) if metadata.is_file() => Ok(true),
                 Ok(_) => Err(invalid_skill_file(skill_path)),
                 Err(symlink_error) if symlink_error.kind() == io::ErrorKind::NotFound => Ok(false),
                 Err(symlink_error) => Err(NtError::path_io(
