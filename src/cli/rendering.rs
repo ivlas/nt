@@ -8,6 +8,31 @@ use crate::note::{Change, Note, NoteQuery, NoteSummary, Repository};
 
 const NOTE_HEADERS: [&str; 6] = ["id", "updated", "collection", "title", "tags", "outgoing"];
 
+pub(crate) fn print_note_ids(
+    repository: &Repository,
+    query: &NoteQuery,
+    output: &mut dyn Write,
+    output_is_terminal: bool,
+) -> Result<()> {
+    if output_is_terminal {
+        let mut output = BufWriter::new(output);
+        output.write_all(b"id\n")?;
+        repository.visit_note_ids(query, |id| {
+            writeln!(output, "{id}")?;
+            Ok(())
+        })?;
+        output.flush()?;
+    } else {
+        write_stream(output, |output| {
+            repository.visit_note_ids(query, |id| {
+                writeln!(output, "{id}")?;
+                Ok(())
+            })
+        })?;
+    }
+    Ok(())
+}
+
 pub(crate) fn print_notes(
     repository: &Repository,
     query: &NoteQuery,

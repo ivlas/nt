@@ -48,8 +48,9 @@ pub enum Command {
         cursor: String,
     },
     Find {
-        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         expressions: Vec<String>,
+        #[arg(last = true, allow_hyphen_values = true)]
+        terms: Vec<String>,
     },
     Rm {
         #[arg(required = true)]
@@ -68,15 +69,13 @@ pub enum Command {
     },
     Tag {
         id: String,
-        #[arg(allow_hyphen_values = true)]
-        operation: String,
-        if_revision: Option<String>,
+        #[arg(required = true, allow_hyphen_values = true)]
+        operations: Vec<String>,
     },
     Link {
         id: String,
-        #[arg(allow_hyphen_values = true)]
-        operation: String,
-        if_revision: Option<String>,
+        #[arg(required = true, allow_hyphen_values = true)]
+        operations: Vec<String>,
     },
     Help {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -113,11 +112,22 @@ mod tests {
             ],
             &["nt", "show", ID],
             &["nt", "list", "tag:rust"],
+            &["nt", "list", "ids", "collection:work/*"],
             &["nt", "list", "tags"],
             &["nt", "list", "collections"],
             &["nt", "read", "tag:rust"],
             &["nt", "changes", "since:0"],
+            &["nt", "changes", "head"],
             &["nt", "find", "sqlite", "tag:rust"],
+            &[
+                "nt",
+                "find",
+                "tag:rust",
+                "--",
+                "error:timeout",
+                "https://example.com",
+            ],
+            &["nt", "find", "--", "error:timeout"],
             &["nt", "rm", ID],
             &["nt", "rm", "id:-"],
             &["nt", "edit", ID, "--", "# Updated"],
@@ -126,14 +136,15 @@ mod tests {
             &["nt", "move", ID, "work/nt", "if-rev:1"],
             &["nt", "move", "id:-", "work/nt"],
             &["nt", "tag", ID, "+rust"],
-            &["nt", "tag", ID, "+rust", "if-rev:1"],
-            &["nt", "tag", "id:-", "+rust"],
+            &["nt", "tag", ID, "-draft", "+rust", "if-rev:1"],
+            &["nt", "tag", "id:-", "+rust", "-draft"],
             &["nt", "link", ID, "+018fbe0a-6c00-7000-8000-000000000002"],
             &[
                 "nt",
                 "link",
                 ID,
                 "+018fbe0a-6c00-7000-8000-000000000002",
+                "-018fbe0a-6c00-7000-8000-000000000003",
                 "if-rev:1",
             ],
             &["nt", "help", "find"],

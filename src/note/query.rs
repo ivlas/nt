@@ -8,6 +8,7 @@ use crate::lexical::normalized_terms;
 pub enum Filter {
     IdPrefix(String),
     Collection(CollectionPath),
+    CollectionPrefix(CollectionPath),
     Tag(Tag),
     LinksTo(NoteId),
     LinkedFrom(NoteId),
@@ -65,7 +66,12 @@ impl NoteQuery {
         })
     }
 
+    #[cfg(test)]
     pub fn parse_find(expressions: &[String]) -> Result<Self> {
+        Self::parse_find_with_terms(expressions, &[])
+    }
+
+    pub fn parse_find_with_terms(expressions: &[String], literal_terms: &[String]) -> Result<Self> {
         let mut filters = Vec::new();
         let mut lexical_values = Vec::new();
         let mut limit = None;
@@ -78,11 +84,18 @@ impl NoteQuery {
                 lexical_values.push(expression.clone());
             }
         }
+        lexical_values.extend(literal_terms.iter().cloned());
         let lexical_terms = normalized_terms(&lexical_values);
         if lexical_terms.is_empty() {
+            let value = expressions
+                .iter()
+                .chain(literal_terms.iter())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
             return Err(NtError::InvalidValue {
                 field: "search term",
-                value: expressions.join(" "),
+                value,
             });
         }
         Ok(Self {
@@ -160,7 +173,13 @@ fn parse_filter(expression: &str) -> Result<Filter> {
     }
     match field {
         "id" => Ok(Filter::IdPrefix(parse_id_prefix(value)?)),
-        "collection" => Ok(Filter::Collection(value.parse()?)),
+        "collection" => {
+            if let Some(prefix) = value.strip_suffix("/*") {
+                Ok(Filter::CollectionPrefix(prefix.parse()?))
+            } else {
+                Ok(Filter::Collection(value.parse()?))
+            }
+        }
         "tag" => Ok(Filter::Tag(value.parse()?)),
         "links-to" => Ok(Filter::LinksTo(value.parse()?)),
         "linked-from" => Ok(Filter::LinkedFrom(value.parse()?)),
@@ -362,5 +381,42 @@ mod tests {
                 .collect::<Vec<_>>();
             assert!(NoteQuery::parse_find(&expressions).is_err());
         }
+    }
+
+    #[test]
+    fn find_with_literal_terms_accepts_colons_after_separator() {
+        let query = NoteQuery::parse_find_with_terms(
+            &["tag:rust".to_string()],
+            &[
+                "error:timeout".to_string(),
+                "https://example.com".to_string(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(query.filters(), [Filter::Tag("rust".parse().unwrap())]);
+        assert_eq!(
+            query.lexical_terms(),
+            ["com", "error", "example", "https", "timeout"]
+        );
+    }
+
+    #[test]
+    fn parses_collection_subtree_prefixes() {
+        let query = NoteQuery::parse_list(&[
+            "collection:work/*".to_string(),
+            "not:collection:work/archive/*".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            query.filters(),
+            [
+                Filter::CollectionPrefix("work".parse().unwrap()),
+                Filter::Not(Box::new(Filter::CollectionPrefix(
+                    "work/archive".parse().unwrap()
+                ))),
+            ]
+        );
+        assert!(NoteQuery::parse_list(&["collection:/*".to_string()]).is_err());
+        assert!(NoteQuery::parse_list(&["collection:work//*".to_string()]).is_err());
     }
 }

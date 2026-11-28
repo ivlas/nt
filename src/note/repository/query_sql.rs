@@ -57,6 +57,14 @@ fn compile_filter(filter: &Filter, parameters: &mut Vec<Value>) -> String {
             let parameter = push_parameter(parameters, collection.as_str());
             format!("n.collection = ?{parameter}")
         }
+        Filter::CollectionPrefix(prefix) => {
+            let exact = push_parameter(parameters, prefix.as_str());
+            let lower = push_parameter(parameters, &format!("{}/", prefix.as_str()));
+            let upper = push_parameter(parameters, &format!("{}0", prefix.as_str()));
+            format!(
+                "(n.collection = ?{exact} OR (n.collection >= ?{lower} AND n.collection < ?{upper}))"
+            )
+        }
         Filter::Tag(tag) => {
             let parameter = push_parameter(parameters, tag.as_str());
             format!(

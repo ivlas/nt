@@ -1,4 +1,4 @@
-use crate::cli::rendering::{print_notes, print_values};
+use crate::cli::rendering::{print_note_ids, print_notes, print_values};
 use crate::error::Result;
 use crate::note::{NoteQuery, Repository};
 use crate::schema;
@@ -26,6 +26,12 @@ pub(super) fn list(app: &mut App<'_>, arguments: &[String]) -> Result<()> {
                 "collection",
                 repository.list_collections()?,
             )
+        }
+        [target, filters @ ..] if target == "ids" => {
+            let query = NoteQuery::parse_list(filters)?;
+            let repository =
+                Repository::from_connection(schema::open_read_only(app.database_path()?)?);
+            print_note_ids(&repository, &query, app.output, app.output_is_terminal)
         }
         filters => {
             let query = NoteQuery::parse_list(filters)?;
