@@ -29,7 +29,7 @@ Inspect taxonomy and compact summaries before loading full note bodies:
 nt list tags
 nt list collections
 nt list limit:50
-nt list collection:work/* tag:rust not:tag:archived limit:50
+nt list 'collection:work/*' tag:rust not:tag:archived limit:50
 nt find tag:rust -- 'sqlite wal'
 ```
 
@@ -37,7 +37,7 @@ When stdout is piped/redirected:
 - `list tags` / `list collections` emit one JSON string per line.
 - `list ids [filter...]` emits one **bare** canonical UUIDv7 per line (no quotes) — pipes directly into `id:-` with zero `jq`:
   ```sh
-  nt list ids collection:work/* tag:rust | nt read id:-
+  nt list ids 'collection:work/*' tag:rust | nt read id:-
   ```
 - `list` / `find` stream headerless **JSON-encoded TSV** (one physical line per note):
   ```text
@@ -58,7 +58,7 @@ Redirected `list`, `find`, `read`, and `changes` stream rows and exit `0` cleanl
   ```
 - **Complete filtered notes (JSONL when redirected):**
   ```sh
-  nt read collection:work/* limit:20
+  nt read 'collection:work/*' limit:20
   ```
   Fields: `id`, `created`, `updated`, `revision`, `collection`, `title`, `tags`, `links`, `body`.
 - **Arbitrary-ID OR-batching:** Repeating full 36-char `id:<uuid>` in `nt read` combines them with **OR** (and still ANDs other filters like `tag:` or `collection:`). Duplicates collapse, missing IDs are silently omitted, and order stays `updated DESC, id DESC`:
@@ -66,7 +66,7 @@ Redirected `list`, `find`, `read`, and `changes` stream rows and exit `0` cleanl
   nt read id:<id1> id:<id2> id:<id3>
   ```
   (Shorter `id:<prefix>` values remain normal AND filters.)
-- **Large read batches via `id:-`:** One full UUID per stdin line avoids OS argv limits and composes with other filters (`nt read id:- tag:rust limit:50`). Empty stdin returns 0 lines and exits `0`.
+- **Large read batches via `id:-`:** One full UUID per stdin line avoids OS argv limits and composes with other filters (`nt read id:- tag:rust limit:50`). Empty stdin contributes no IDs (returns 0 lines and exits `0` unless explicit full `id:<uuid>` args are also given).
 
 ## Query Filters & Lexical Rules
 
@@ -76,7 +76,7 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
 | --- | --- |
 | `id:<prefix>` | Index-backed UUIDv7 prefix match (include hyphens where reached) |
 | `collection:<path>` | Exact collection match |
-| `collection:<path>/*` | Subtree match (`<path>` and any descendant `<path>/...`) |
+| `collection:<path>/*` | Subtree match (`<path>` and any descendant `<path>/...`; quote in shells to avoid globbing) |
 | `tag:<tag>` | Has tag |
 | `links-to:<target-id>` | Backlinks: notes pointing to `<target-id>` (full 36-char ID) |
 | `linked-from:<source-id>` | Outgoing targets: notes pointed to by `<source-id>` (full 36-char ID) |
@@ -90,7 +90,7 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
   nt list created-since:2026-10-01T00:00:00Z not:created-since:2026-11-01T00:00:00Z
   ```
 - **`nt find` lexical rules & `--`:**
-  - Always put `--` before arbitrary user search text that may contain colons (e.g. `nt find tag:rust -- https://example.com error:timeout`). Without `--`, lowercase-prefix tokens with `:` are parsed as filters and fail with exit `2`.
+  - Always put `--` before arbitrary user search text that may contain colons or leading hyphens (e.g. `nt find tag:rust -- https://example.com error:timeout -1`). Without `--`, lowercase-prefix tokens with `:` are parsed as filters and leading `-` tokens are rejected as flags (exit `2`).
   - Searches titles and bodies using literal complete tokens joined by `AND`: requires at least one searchable alphanumeric token (filter-only or punctuation-only queries exit `2`; use `nt list` for filter-only), with no fuzzy search, no relevance ranking, and **no prefix/substring matching** (`owner` does not match `ownership`).
   - Punctuation splits tokens (`ownership-borrow` searches `ownership` AND `borrow`); Latin diacritics fold (`cafe` matches `café`).
 
@@ -117,7 +117,7 @@ Supported filters in `list`, `list ids`, `read`, and `find` (combined with AND):
   nt link <id> +<target-1> -<target-2> if-rev:<rev>
   nt rm <id1> <id2>
   ```
-  `tag` and `link` accept multiple `+`/`-` operations atomically in one transaction and one revision (with optional trailing `if-rev:<rev>`), rejecting conflicting `+`/`-` operations on the same tag or target (exit `2`).
+  `tag` and `link` accept multiple `+`/`-` operations atomically in one transaction and one revision (with optional trailing `if-rev:<rev>`), rejecting conflicting `+`/`-` operations on the same tag or target (exit `2`). `rm` is also all-or-nothing (rejecting duplicates or missing IDs without deleting anything).
 - **Atomic batch mutations via `id:-`** (`move`, `tag`, `rm` only — not `link`):
   ```sh
   ids=$(nt list ids collection:inbox tag:done)
