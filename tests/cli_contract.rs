@@ -190,7 +190,7 @@ fn init_creates_private_canonical_storage_without_changing_home() {
 }
 
 #[test]
-fn invalid_home_values_cannot_create_working_directory_storage() {
+fn invalid_home_values_cannot_create_working_directory_files() {
     for (home, user_profile) in [
         (Some(""), None),
         (Some("relative/home"), None),
@@ -198,31 +198,35 @@ fn invalid_home_values_cannot_create_working_directory_storage() {
         (None, Some("")),
         (None, None),
     ] {
-        let working_directory = tempfile::tempdir().unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nt"));
-        command.current_dir(working_directory.path()).arg("init");
-        match home {
-            Some(value) => {
-                command.env("HOME", value);
+        for arguments in [&["init"][..], &["init", "skills"][..]] {
+            let working_directory = tempfile::tempdir().unwrap();
+            let mut command = Command::new(env!("CARGO_BIN_EXE_nt"));
+            command
+                .current_dir(working_directory.path())
+                .args(arguments);
+            match home {
+                Some(value) => {
+                    command.env("HOME", value);
+                }
+                None => {
+                    command.env_remove("HOME");
+                }
             }
-            None => {
-                command.env_remove("HOME");
+            match user_profile {
+                Some(value) => {
+                    command.env("USERPROFILE", value);
+                }
+                None => {
+                    command.env_remove("USERPROFILE");
+                }
             }
-        }
-        match user_profile {
-            Some(value) => {
-                command.env("USERPROFILE", value);
-            }
-            None => {
-                command.env_remove("USERPROFILE");
-            }
-        }
-        let output = command.output().unwrap();
+            let output = command.output().unwrap();
 
-        assert!(!output.status.success());
-        assert_eq!(output.stdout, b"");
-        assert_eq!(output.stderr, b"error: home directory not found\n");
-        assert_eq!(working_directory.path().read_dir().unwrap().count(), 0);
+            assert!(!output.status.success());
+            assert_eq!(output.stdout, b"");
+            assert_eq!(output.stderr, b"error: home directory not found\n");
+            assert_eq!(working_directory.path().read_dir().unwrap().count(), 0);
+        }
     }
 }
 
@@ -1271,6 +1275,119 @@ fn read_id_stdin_empty_preserves_explicit_ids_and_validates_filters_and_storage(
         Some(""),
     );
     assert!(with_prefix.is_empty());
+}
+
+#[test]
+fn multi_op_commands_validate_operation_lists_and_collapse_duplicate_ops() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let source = add(home.path(), "# Source", &["tag:draft"]);
+    let target = add(home.path(), "# Target", &[]);
+
+    let invalid_cases = vec![
+        vec!["tag".to_string(), source.clone()],
+        vec!["link".to_string(), source.clone()],
+        vec!["tag".to_string(), source.clone(), "if-rev:1".to_string()],
+        vec!["link".to_string(), source.clone(), "if-rev:1".to_string()],
+        vec![
+            "tag".to_string(),
+            source.clone(),
+            "if-rev:1".to_string(),
+            "+rust".to_string(),
+        ],
+        vec![
+            "link".to_string(),
+            source.clone(),
+            "if-rev:1".to_string(),
+            format!("+{target}"),
+        ],
+    ];
+    for arguments in invalid_cases {
+        let arguments = arguments.iter().map(String::as_str).collect::<Vec<_>>();
+        let output = run(home.path(), &arguments, None);
+        assert_eq!(output.status.code(), Some(2), "nt {arguments:?}");
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    assert_eq!(
+        success(
+            home.path(),
+            &["tag", &source, "+rust", "+rust", "if-rev:1"],
+            None,
+        ),
+        format!("tagged {source} +rust +rust\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "3\n");
+    assert_eq!(
+        success(
+            home.path(),
+            &[
+                "link",
+                &source,
+                &format!("+{target}"),
+                &format!("+{target}"),
+                "if-rev:3",
+            ],
+            None,
+        ),
+        format!("linked {source} +{target} +{target}\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "4\n");
+
+    success(
+        home.path(),
+        &["tag", &source, "+rust", "+rust", "if-rev:4"],
+        None,
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "4\n");
+    let record: serde_json::Value = serde_json::from_str(&success(
+        home.path(),
+        &["read", &format!("id:{source}")],
+        None,
+    ))
+    .unwrap();
+    assert_eq!(record["tags"], serde_json::json!(["draft", "rust"]));
+    assert_eq!(record["links"], serde_json::json!([target]));
+}
+
+#[test]
+fn find_rejects_empty_queries_and_requires_separator_for_hyphen_terms() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let id = add(home.path(), "# Terms\n-1 -flag error:timeout", &[]);
+
+    for arguments in [&["find"][..], &["find", "--"][..], &["find", "-flag"][..]] {
+        let output = run(home.path(), arguments, None);
+        assert_eq!(output.status.code(), Some(2), "nt {arguments:?}");
+        assert!(output.stdout.is_empty());
+    }
+    for term in ["-1", "-flag", "error:timeout"] {
+        let output = success(home.path(), &["find", "--", term], None);
+        assert!(output.contains(&id), "missing {id} for term {term}");
+    }
+}
+
+#[test]
+fn list_ids_is_empty_or_canonically_ordered_and_limited() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    assert!(success(home.path(), &["list", "ids"], None).is_empty());
+
+    for title in ["# First", "# Second", "# Third"] {
+        add(home.path(), title, &[]);
+    }
+    let summaries = success(home.path(), &["list", "limit:2"], None);
+    let expected = summaries
+        .lines()
+        .map(|row| serde_json::from_str::<String>(row.split('\t').next().unwrap()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(expected.len(), 2);
+    assert_eq!(
+        success(home.path(), &["list", "ids", "limit:2"], None),
+        format!("{}\n", expected.join("\n"))
+    );
+    assert!(success(home.path(), &["list", "ids", "tag:absent"], None).is_empty());
 }
 
 fn assert_summary_row(
