@@ -988,7 +988,12 @@ fn redirected_summaries_escape_titles_without_creating_extra_lines() {
 #[test]
 fn init_skills_installs_once_without_touching_storage_or_overwriting() {
     let home = tempfile::tempdir().unwrap();
-    let skill_path = home.path().join(".agents/skills/nt/SKILL.md");
+    let skill_path = home
+        .path()
+        .join(".agents")
+        .join("skills")
+        .join("nt")
+        .join("SKILL.md");
 
     let first = success(home.path(), &["init", "skills"], None);
     assert_eq!(first, format!("installed {}\n", skill_path.display()));
