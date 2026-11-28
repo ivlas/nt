@@ -360,13 +360,15 @@ fn read_accepts_thousands_of_exact_ids_through_stdin() {
 }
 
 #[test]
-fn read_rejects_empty_invalid_and_duplicate_stdin_id_inputs() {
+fn read_handles_empty_and_rejects_invalid_and_duplicate_stdin_id_inputs() {
     let home = tempfile::tempdir().unwrap();
     success(home.path(), &["init"], None);
 
-    let empty = run(home.path(), &["read", "id:-"], Some(""));
-    assert_eq!(empty.status.code(), Some(2));
-    assert_eq!(empty.stderr, b"error: invalid stdin IDs: empty\n");
+    let empty = success(home.path(), &["read", "id:-"], Some(""));
+    assert!(empty.is_empty());
+
+    let blank = run(home.path(), &["read", "id:-"], Some("\n"));
+    assert_eq!(blank.status.code(), Some(2));
 
     let invalid = run(home.path(), &["read", "id:-"], Some("not-an-id\n"));
     assert_eq!(invalid.status.code(), Some(2));
@@ -1000,6 +1002,129 @@ fn init_skills_installs_once_without_touching_storage_or_overwriting() {
     assert_eq!(
         fs::read_to_string(&skill_path).unwrap(),
         "user customized skill\n"
+    );
+}
+
+#[test]
+fn multi_op_tag_and_link_commit_atomically_in_one_revision() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let source = add(home.path(), "# Source", &["tag:draft"]);
+    let target_a = add(home.path(), "# Target A", &[]);
+    let target_b = add(home.path(), "# Target B", &[]);
+    let before = success(home.path(), &["changes", "head"], None);
+    assert_eq!(before, "3\n");
+
+    let tag_out = success(
+        home.path(),
+        &["tag", &source, "-draft", "+reviewed", "+rust", "if-rev:1"],
+        None,
+    );
+    assert_eq!(tag_out, format!("tagged {source} -draft +reviewed +rust\n"));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "4\n");
+
+    let link_out = success(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{target_a}"),
+            &format!("+{target_b}"),
+            "if-rev:4",
+        ],
+        None,
+    );
+    assert_eq!(
+        link_out,
+        format!("linked {source} +{target_a} +{target_b}\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "5\n");
+
+    let swap_link = success(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("-{target_a}"),
+            &format!("+{target_b}"),
+            "if-rev:5",
+        ],
+        None,
+    );
+    assert_eq!(
+        swap_link,
+        format!("linked {source} -{target_a} +{target_b}\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "6\n");
+
+    let record: serde_json::Value = serde_json::from_str(&success(
+        home.path(),
+        &["read", &format!("id:{source}")],
+        None,
+    ))
+    .unwrap();
+    assert_eq!(record["tags"], serde_json::json!(["reviewed", "rust"]));
+    assert_eq!(record["links"], serde_json::json!([target_b]));
+
+    let batch_tag = success(
+        home.path(),
+        &["tag", "id:-", "-rust", "+archived"],
+        Some(&format!("{source}\n{target_a}\n")),
+    );
+    assert_eq!(batch_tag, "tagged 2 -rust +archived\n");
+    assert_eq!(success(home.path(), &["changes", "head"], None), "7\n");
+}
+
+#[test]
+fn collection_subtree_list_ids_find_separator_and_changes_head_compose() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    assert_eq!(success(home.path(), &["changes", "head"], None), "0\n");
+
+    let root_work = add(home.path(), "# Root\nerror:timeout", &["collection:work"]);
+    let child_work = add(
+        home.path(),
+        "# Child\nhttps://example.com",
+        &["collection:work/nt"],
+    );
+    let deep_work = add(home.path(), "# Deep", &["collection:work/nt/rfcs"]);
+    let sibling = add(home.path(), "# Sibling", &["collection:workshop"]);
+
+    let ids = success(home.path(), &["list", "ids", "collection:work/*"], None);
+    let parsed_ids: Vec<&str> = ids.lines().collect();
+    assert_eq!(parsed_ids.len(), 3);
+    assert!(parsed_ids.contains(&root_work.as_str()));
+    assert!(parsed_ids.contains(&child_work.as_str()));
+    assert!(parsed_ids.contains(&deep_work.as_str()));
+    assert!(!parsed_ids.contains(&sibling.as_str()));
+
+    let read_out = success(home.path(), &["read", "id:-"], Some(&ids));
+    assert_eq!(read_out.lines().count(), 3);
+
+    let negated_ids = success(home.path(), &["list", "ids", "not:collection:work/*"], None);
+    assert_eq!(negated_ids, format!("{sibling}\n"));
+
+    let found_colon = success(
+        home.path(),
+        &["find", "collection:work/*", "--", "error:timeout"],
+        None,
+    );
+    assert_eq!(found_colon.lines().count(), 1);
+    assert!(found_colon.contains(&root_work));
+
+    let found_url = success(home.path(), &["find", "--", "https://example.com"], None);
+    assert_eq!(found_url.lines().count(), 1);
+    assert!(found_url.contains(&child_work));
+
+    let head = success(home.path(), &["changes", "head"], None);
+    assert_eq!(head, "4\n");
+    assert!(
+        success(
+            home.path(),
+            &["changes", &format!("since:{}", head.trim())],
+            None
+        )
+        .is_empty()
     );
 }
 
