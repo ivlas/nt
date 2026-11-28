@@ -1000,7 +1000,10 @@ fn init_skills_installs_once_without_touching_storage_or_overwriting() {
     assert!(!home.path().join(".nt").exists());
 
     let content = fs::read_to_string(&skill_path).unwrap();
-    assert!(content.starts_with("---\nname: nt\n"));
+    assert_eq!(
+        content.lines().take(2).collect::<Vec<_>>(),
+        ["---", "name: nt"]
+    );
 
     fs::write(&skill_path, "user customized skill\n").unwrap();
     let second = success(home.path(), &["init", "skills"], None);
