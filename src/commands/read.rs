@@ -7,8 +7,7 @@ use super::App;
 
 pub(super) fn read(app: &mut App<'_>, filters: &[String]) -> Result<()> {
     let Some(query) = parse_query(app, filters)? else {
-        let _repository =
-            Repository::from_connection(schema::open_read_only(app.database_path()?)?);
+        let _ = schema::open_read_only(app.database_path()?)?;
         return Ok(());
     };
     let repository = Repository::from_connection(schema::open_read_only(app.database_path()?)?);
@@ -44,8 +43,8 @@ fn parse_query(app: &mut App<'_>, filters: &[String]) -> Result<Option<NoteQuery
         expressions.push(format!("id:{id}"));
     }
     if expressions.len() == original_len {
-        NoteQuery::parse_read(&expressions)?;
-        return Ok(None);
+        let query = NoteQuery::parse_read(&expressions)?;
+        return Ok((!query.exact_ids().is_empty()).then_some(query));
     }
     NoteQuery::parse_read(&expressions).map(Some)
 }

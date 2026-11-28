@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use rusqlite::{Transaction, TransactionBehavior, params};
 
@@ -29,7 +30,7 @@ impl Repository {
         operations: &[AddOrRemove<Tag>],
         if_revision: Option<u64>,
     ) -> Result<bool> {
-        let collapsed = collapse_operations(operations);
+        let collapsed = collapse_operations(operations, "tag operation")?;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -65,7 +66,7 @@ impl Repository {
         ids: &[NoteId],
         operations: &[AddOrRemove<Tag>],
     ) -> Result<usize> {
-        let collapsed = collapse_operations(operations);
+        let collapsed = collapse_operations(operations, "tag operation")?;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -162,7 +163,7 @@ impl Repository {
                 return Err(NtError::SelfLink);
             }
         }
-        let collapsed = collapse_operations(operations);
+        let collapsed = collapse_operations(operations, "link operation")?;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -192,19 +193,27 @@ impl Repository {
     }
 }
 
-fn collapse_operations<T: Ord>(operations: &[AddOrRemove<T>]) -> BTreeMap<&T, bool> {
+fn collapse_operations<'a, T: Ord + fmt::Display>(
+    operations: &'a [AddOrRemove<T>],
+    field: &'static str,
+) -> Result<BTreeMap<&'a T, bool>> {
     let mut collapsed = BTreeMap::new();
     for operation in operations {
-        match operation {
-            AddOrRemove::Add(value) => {
-                collapsed.insert(value, true);
-            }
-            AddOrRemove::Remove(value) => {
-                collapsed.insert(value, false);
-            }
+        let (value, is_add) = match operation {
+            AddOrRemove::Add(value) => (value, true),
+            AddOrRemove::Remove(value) => (value, false),
+        };
+        if let Some(&previous) = collapsed.get(value)
+            && previous != is_add
+        {
+            return Err(NtError::InvalidValue {
+                field,
+                value: format!("conflicting operations for {value}"),
+            });
         }
+        collapsed.insert(value, is_add);
     }
-    collapsed
+    Ok(collapsed)
 }
 
 fn touch_if_changed(transaction: &Transaction<'_>, id: &NoteId, changed: bool) -> Result<()> {
