@@ -8,6 +8,31 @@ use crate::note::{Change, Note, NoteQuery, NoteSummary, Repository};
 
 const NOTE_HEADERS: [&str; 6] = ["id", "updated", "collection", "title", "tags", "outgoing"];
 
+pub(crate) fn print_note_ids(
+    repository: &Repository,
+    query: &NoteQuery,
+    output: &mut dyn Write,
+    output_is_terminal: bool,
+) -> Result<()> {
+    if output_is_terminal {
+        let mut output = BufWriter::new(output);
+        output.write_all(b"id\n")?;
+        repository.visit_note_ids(query, |id| {
+            writeln!(output, "{id}")?;
+            Ok(())
+        })?;
+        output.flush()?;
+    } else {
+        write_stream(output, |output| {
+            repository.visit_note_ids(query, |id| {
+                writeln!(output, "{id}")?;
+                Ok(())
+            })
+        })?;
+    }
+    Ok(())
+}
+
 pub(crate) fn print_notes(
     repository: &Repository,
     query: &NoteQuery,
@@ -440,6 +465,41 @@ mod tests {
             false,
             "tag",
             vec!["rust".to_string()],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn note_ids_render_tty_header_and_ignore_redirected_broken_pipes() {
+        let connection = Connection::open_in_memory().unwrap();
+        for object in crate::note::schema::OBJECTS {
+            connection.execute_batch(object.sql).unwrap();
+        }
+        connection
+            .execute_batch(
+                "INSERT INTO notes(
+                     id, collection, body, title, created, updated, note_revision
+                 ) VALUES (
+                     '018fbe0a-6c00-7000-8000-000000000001',
+                     'work/nt', '# Golden note', 'Golden note',
+                     '2026-08-22T12:34:56Z', '2026-08-22T12:34:56Z', 1
+                 );",
+            )
+            .unwrap();
+        let repository = Repository::from_connection(connection);
+
+        let mut tty = Vec::new();
+        super::print_note_ids(&repository, &NoteQuery::default(), &mut tty, true).unwrap();
+        assert_eq!(
+            String::from_utf8(tty).unwrap(),
+            "id\n018fbe0a-6c00-7000-8000-000000000001\n"
+        );
+
+        super::print_note_ids(
+            &repository,
+            &NoteQuery::default(),
+            &mut BrokenPipeWriter,
+            false,
         )
         .unwrap();
     }

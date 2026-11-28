@@ -77,6 +77,24 @@ impl Repository {
         Ok(collections)
     }
 
+    pub fn visit_note_ids(
+        &self,
+        query: &NoteQuery,
+        mut visit: impl FnMut(NoteId) -> Result<()>,
+    ) -> Result<()> {
+        let (query_sql, parameters) = compile_ordered_query(query);
+        let sql = format!("SELECT n.pk, n.id FROM notes n {query_sql}");
+        let mut statement = self.connection.prepare(&sql)?;
+        let mut rows = statement.query(params_from_iter(parameters))?;
+        while let Some(row) = rows.next()? {
+            let row_id = row.get::<_, i64>(0)?;
+            let context = StoredNoteContext::new(None, Some(row_id));
+            let stored_id = stored_value::<String>(row, 1, &context, "id")?;
+            visit(decode_id(&stored_id, &context)?)?;
+        }
+        Ok(())
+    }
+
     pub fn visit_note_summaries(
         &self,
         query: &NoteQuery,

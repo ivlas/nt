@@ -37,6 +37,38 @@ where
     })
 }
 
+fn parse_operations_and_revision<'a, T>(
+    arguments: &'a [String],
+    field: &'static str,
+) -> Result<(Vec<AddOrRemove<T>>, Option<&'a str>)>
+where
+    T: FromStr<Err = NtError>,
+{
+    let (operation_args, if_revision) = match arguments.split_last() {
+        Some((last, rest)) if last.starts_with("if-rev:") => (rest, Some(last.as_str())),
+        _ => (arguments, None),
+    };
+    if operation_args.is_empty() {
+        return Err(NtError::InvalidValue {
+            field,
+            value: arguments.join(" "),
+        });
+    }
+    let operations = operation_args
+        .iter()
+        .map(|arg| parse_add_or_remove(arg, field))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((operations, if_revision))
+}
+
+fn format_operations<T: fmt::Display>(operations: &[AddOrRemove<T>]) -> String {
+    operations
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn parse_if_revision(value: Option<&str>) -> Result<Option<u64>> {
     let Some(expression) = value else {
         return Ok(None);
@@ -74,13 +106,13 @@ fn write_commit_output(output: &mut dyn Write, arguments: fmt::Arguments<'_>) ->
 pub fn run(cli: Cli, app: &mut App<'_>) -> Result<()> {
     match cli.command {
         None => crate::cli::help::print(&[], app.output),
-        Some(Command::Init) => init::init(app),
+        Some(Command::Init { target }) => init::init(app, target),
         Some(Command::Add { metadata, body }) => add::add(app, &metadata, &body),
         Some(Command::Show { id }) => show::show(app, &id),
         Some(Command::List { filters }) => list::list(app, &filters),
         Some(Command::Read { filters }) => read::read(app, &filters),
         Some(Command::Changes { cursor }) => changes::changes(app, &cursor),
-        Some(Command::Find { expressions }) => find::find(app, &expressions),
+        Some(Command::Find { expressions, terms }) => find::find(app, &expressions, &terms),
         Some(Command::Rm { ids }) => rm::rm(app, &ids),
         Some(Command::Edit {
             id,
@@ -92,16 +124,8 @@ pub fn run(cli: Cli, app: &mut App<'_>) -> Result<()> {
             collection,
             if_revision,
         }) => move_note::move_note(app, &id, &collection, if_revision.as_deref()),
-        Some(Command::Tag {
-            id,
-            operation,
-            if_revision,
-        }) => tag::tag(app, &id, &operation, if_revision.as_deref()),
-        Some(Command::Link {
-            id,
-            operation,
-            if_revision,
-        }) => link::link(app, &id, &operation, if_revision.as_deref()),
+        Some(Command::Tag { id, operations }) => tag::tag(app, &id, &operations),
+        Some(Command::Link { id, operations }) => link::link(app, &id, &operations),
         Some(Command::Help { topic }) => crate::cli::help::print(&topic, app.output),
     }
 }

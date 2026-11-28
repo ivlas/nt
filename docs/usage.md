@@ -17,6 +17,16 @@ nt init
 `$HOME/.nt/nt.sqlite3`. No other command creates storage. Running `init` again
 against a valid database prints `already initialized`.
 
+To onboard coding agents, install the bundled skill under
+`$HOME/.agents/skills/nt/SKILL.md`:
+
+```sh
+nt init skills
+```
+
+Existing skill files are never overwritten; remove the file manually to
+reinstall.
+
 ### Capture
 
 Pipe a multiline note:
@@ -52,13 +62,15 @@ Use result rows to select notes before loading exact bodies:
 
 ```sh
 nt list
-nt list collection:work/nt tag:rust
+nt list 'collection:work/*' tag:rust
 nt list not:tag:archived limit:50
+nt list ids 'collection:work/*' tag:rust | nt read id:-
 nt list tags
 nt list collections
 nt find 'ownership borrow' tag:rust
+nt find tag:rust -- 'error:timeout'
 nt show "$NOTE_ID"
-nt read collection:work/nt tag:rust
+nt read 'collection:work/*' tag:rust
 nt read "id:$FIRST_ID" "id:$SECOND_ID" "id:$THIRD_ID"
 printf '%s\n' "$FIRST_ID" "$SECOND_ID" "$THIRD_ID" | nt read id:-
 ```
@@ -85,10 +97,12 @@ order. Other filters can narrow the requested set. For hundreds or thousands of
 IDs, use `id:-` with one full ID per stdin line so the operating system's
 command-line length is not a batch limit.
 
-Resume an external consumer from a completed global revision:
+Bootstrap a cursor or resume an external consumer from a completed global
+revision:
 
 ```sh
-nt changes since:42
+cursor=$(nt changes head)
+nt changes since:"$cursor"
 ```
 
 Redirected output is JSONL ordered by ascending revision. It reports `add`,
@@ -101,12 +115,10 @@ from the last fully processed revision.
 ```sh
 printf '%s\n' '# Updated title' '' 'Replacement body.' | nt edit "$NOTE_ID"
 nt move "$NOTE_ID" work/project_a
-nt tag "$NOTE_ID" +storage
-nt tag "$NOTE_ID" -storage
-printf '%s\n' "$FIRST_ID" "$SECOND_ID" | nt tag id:- +storage
+nt tag "$NOTE_ID" -draft +storage
+printf '%s\n' "$FIRST_ID" "$SECOND_ID" | nt tag id:- -draft +storage
 printf '%s\n' "$FIRST_ID" "$SECOND_ID" | nt move id:- archive
-nt link "$NOTE_ID" +"$TARGET_ID"
-nt link "$NOTE_ID" -"$TARGET_ID"
+nt link "$NOTE_ID" +"$TARGET_ID" -"$OLD_TARGET_ID"
 ```
 
 Running `nt edit "$NOTE_ID"` interactively, without piped input, opens the

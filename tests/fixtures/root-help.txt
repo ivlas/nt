@@ -6,18 +6,18 @@ Usage:
   nt <command> [args...]
 
 Commands:
-  init                                 initialize canonical storage
-  add [metadata...] [-- body...]       add a CommonMark note
-  show <id>                            print one exact body
-  list [filter...]|tags|collections    list note summaries or metadata values
-  read [filter...]                     stream complete notes
-  changes since:<revision>             stream canonical changes
-  find <term-or-filter...>             search note summaries
-  rm <id...>|id:-                      remove notes atomically
-  edit <id> [if-rev:<n>] [-- body...]  replace one body
-  move <id> <collection> [if-rev:<n>]  move one note
-  move id:- <collection>               move an stdin batch
-  tag <id> <+tag|-tag> [if-rev:<n>]    change one tag
-  tag id:- <+tag|-tag>                 change one tag for an stdin batch
-  link <id> <+id|-id> [if-rev:<n>]     change one directional link
-  help [command...]                    show command help
+  init [skills]                          initialize canonical storage or agent skills
+  add [metadata...] [-- body...]         add a CommonMark note
+  show <id>                              print one exact body
+  list [filter...]|ids|tags|collections  list summaries, IDs, or metadata values
+  read [filter...]                       stream complete notes
+  changes since:<revision>|head          stream changes or print current revision
+  find <term-or-filter...> [-- terms...] search note summaries
+  rm <id...>|id:-                        remove notes atomically
+  edit <id> [if-rev:<n>] [-- body...]    replace one body
+  move <id> <collection> [if-rev:<n>]    move one note
+  move id:- <collection>                 move an stdin batch
+  tag <id> <+tag|-tag>... [if-rev:<n>]   change tags atomically
+  tag id:- <+tag|-tag>...                change tags for an stdin batch
+  link <id> <+id|-id>... [if-rev:<n>]    change directional links atomically
+  help [command...]                      show command help

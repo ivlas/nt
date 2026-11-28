@@ -6,12 +6,15 @@ use crate::schema;
 use super::App;
 
 pub(super) fn read(app: &mut App<'_>, filters: &[String]) -> Result<()> {
-    let query = parse_query(app, filters)?;
+    let Some(query) = parse_query(app, filters)? else {
+        let _ = schema::open_read_only(app.database_path()?)?;
+        return Ok(());
+    };
     let repository = Repository::from_connection(schema::open_read_only(app.database_path()?)?);
     print_full_notes(&repository, &query, app.output, app.output_is_terminal)
 }
 
-fn parse_query(app: &mut App<'_>, filters: &[String]) -> Result<NoteQuery> {
+fn parse_query(app: &mut App<'_>, filters: &[String]) -> Result<Option<NoteQuery>> {
     const STDIN_IDS: &str = "id:-";
 
     let marker_count = filters
@@ -19,7 +22,7 @@ fn parse_query(app: &mut App<'_>, filters: &[String]) -> Result<NoteQuery> {
         .filter(|filter| filter.as_str() == STDIN_IDS)
         .count();
     if marker_count == 0 {
-        return NoteQuery::parse_read(filters);
+        return NoteQuery::parse_read(filters).map(Some);
     }
     if marker_count > 1 {
         return Err(NtError::InvalidValue {
@@ -40,10 +43,8 @@ fn parse_query(app: &mut App<'_>, filters: &[String]) -> Result<NoteQuery> {
         expressions.push(format!("id:{id}"));
     }
     if expressions.len() == original_len {
-        return Err(NtError::InvalidValue {
-            field: "stdin IDs",
-            value: "empty".to_string(),
-        });
+        let query = NoteQuery::parse_read(&expressions)?;
+        return Ok((!query.exact_ids().is_empty()).then_some(query));
     }
-    NoteQuery::parse_read(&expressions)
+    NoteQuery::parse_read(&expressions).map(Some)
 }

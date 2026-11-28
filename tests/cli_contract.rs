@@ -190,7 +190,7 @@ fn init_creates_private_canonical_storage_without_changing_home() {
 }
 
 #[test]
-fn invalid_home_values_cannot_create_working_directory_storage() {
+fn invalid_home_values_cannot_create_working_directory_files() {
     for (home, user_profile) in [
         (Some(""), None),
         (Some("relative/home"), None),
@@ -198,31 +198,35 @@ fn invalid_home_values_cannot_create_working_directory_storage() {
         (None, Some("")),
         (None, None),
     ] {
-        let working_directory = tempfile::tempdir().unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nt"));
-        command.current_dir(working_directory.path()).arg("init");
-        match home {
-            Some(value) => {
-                command.env("HOME", value);
+        for arguments in [&["init"][..], &["init", "skills"][..]] {
+            let working_directory = tempfile::tempdir().unwrap();
+            let mut command = Command::new(env!("CARGO_BIN_EXE_nt"));
+            command
+                .current_dir(working_directory.path())
+                .args(arguments);
+            match home {
+                Some(value) => {
+                    command.env("HOME", value);
+                }
+                None => {
+                    command.env_remove("HOME");
+                }
             }
-            None => {
-                command.env_remove("HOME");
+            match user_profile {
+                Some(value) => {
+                    command.env("USERPROFILE", value);
+                }
+                None => {
+                    command.env_remove("USERPROFILE");
+                }
             }
-        }
-        match user_profile {
-            Some(value) => {
-                command.env("USERPROFILE", value);
-            }
-            None => {
-                command.env_remove("USERPROFILE");
-            }
-        }
-        let output = command.output().unwrap();
+            let output = command.output().unwrap();
 
-        assert!(!output.status.success());
-        assert_eq!(output.stdout, b"");
-        assert_eq!(output.stderr, b"error: home directory not found\n");
-        assert_eq!(working_directory.path().read_dir().unwrap().count(), 0);
+            assert!(!output.status.success());
+            assert_eq!(output.stdout, b"");
+            assert_eq!(output.stderr, b"error: home directory not found\n");
+            assert_eq!(working_directory.path().read_dir().unwrap().count(), 0);
+        }
     }
 }
 
@@ -360,13 +364,15 @@ fn read_accepts_thousands_of_exact_ids_through_stdin() {
 }
 
 #[test]
-fn read_rejects_empty_invalid_and_duplicate_stdin_id_inputs() {
+fn read_handles_empty_and_rejects_invalid_and_duplicate_stdin_id_inputs() {
     let home = tempfile::tempdir().unwrap();
     success(home.path(), &["init"], None);
 
-    let empty = run(home.path(), &["read", "id:-"], Some(""));
-    assert_eq!(empty.status.code(), Some(2));
-    assert_eq!(empty.stderr, b"error: invalid stdin IDs: empty\n");
+    let empty = success(home.path(), &["read", "id:-"], Some(""));
+    assert!(empty.is_empty());
+
+    let blank = run(home.path(), &["read", "id:-"], Some("\n"));
+    assert_eq!(blank.status.code(), Some(2));
 
     let invalid = run(home.path(), &["read", "id:-"], Some("not-an-id\n"));
     assert_eq!(invalid.status.code(), Some(2));
@@ -977,6 +983,447 @@ fn redirected_summaries_escape_titles_without_creating_extra_lines() {
     let output = success(home.path(), &["list"], None);
 
     assert_summary_row(output.trim_end(), &id, "inbox", title, &[], 0);
+}
+
+#[test]
+fn init_skills_installs_once_without_touching_storage_or_overwriting() {
+    let home = tempfile::tempdir().unwrap();
+    let skill_path = home
+        .path()
+        .join(".agents")
+        .join("skills")
+        .join("nt")
+        .join("SKILL.md");
+
+    let first = success(home.path(), &["init", "skills"], None);
+    assert_eq!(first, format!("installed {}\n", skill_path.display()));
+    assert!(!home.path().join(".nt").exists());
+
+    let content = fs::read_to_string(&skill_path).unwrap();
+    assert_eq!(
+        content.lines().take(2).collect::<Vec<_>>(),
+        ["---", "name: nt"]
+    );
+
+    fs::write(&skill_path, "user customized skill\n").unwrap();
+    let second = success(home.path(), &["init", "skills"], None);
+    assert_eq!(
+        second,
+        format!("already installed {}\n", skill_path.display())
+    );
+    assert_eq!(
+        fs::read_to_string(&skill_path).unwrap(),
+        "user customized skill\n"
+    );
+}
+
+#[test]
+fn multi_op_tag_and_link_commit_atomically_in_one_revision() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let source = add(home.path(), "# Source", &["tag:draft"]);
+    let target_a = add(home.path(), "# Target A", &[]);
+    let target_b = add(home.path(), "# Target B", &[]);
+    let before = success(home.path(), &["changes", "head"], None);
+    assert_eq!(before, "3\n");
+
+    let tag_out = success(
+        home.path(),
+        &["tag", &source, "-draft", "+reviewed", "+rust", "if-rev:1"],
+        None,
+    );
+    assert_eq!(tag_out, format!("tagged {source} -draft +reviewed +rust\n"));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "4\n");
+
+    let link_out = success(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{target_a}"),
+            &format!("+{target_b}"),
+            "if-rev:4",
+        ],
+        None,
+    );
+    assert_eq!(
+        link_out,
+        format!("linked {source} +{target_a} +{target_b}\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "5\n");
+
+    let swap_link = success(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("-{target_a}"),
+            &format!("+{target_b}"),
+            "if-rev:5",
+        ],
+        None,
+    );
+    assert_eq!(
+        swap_link,
+        format!("linked {source} -{target_a} +{target_b}\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "6\n");
+
+    let record: serde_json::Value = serde_json::from_str(&success(
+        home.path(),
+        &["read", &format!("id:{source}")],
+        None,
+    ))
+    .unwrap();
+    assert_eq!(record["tags"], serde_json::json!(["reviewed", "rust"]));
+    assert_eq!(record["links"], serde_json::json!([target_b]));
+
+    let batch_tag = success(
+        home.path(),
+        &["tag", "id:-", "-rust", "+archived"],
+        Some(&format!("{source}\n{target_a}\n")),
+    );
+    assert_eq!(batch_tag, "tagged 2 -rust +archived\n");
+    assert_eq!(success(home.path(), &["changes", "head"], None), "7\n");
+}
+
+#[test]
+fn collection_subtree_list_ids_find_separator_and_changes_head_compose() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    assert_eq!(success(home.path(), &["changes", "head"], None), "0\n");
+
+    let root_work = add(home.path(), "# Root\nerror:timeout", &["collection:work"]);
+    let child_work = add(
+        home.path(),
+        "# Child\nhttps://example.com",
+        &["collection:work/nt"],
+    );
+    let deep_work = add(home.path(), "# Deep", &["collection:work/nt/rfcs"]);
+    let sibling = add(home.path(), "# Sibling", &["collection:workshop"]);
+
+    let ids = success(home.path(), &["list", "ids", "collection:work/*"], None);
+    let parsed_ids: Vec<&str> = ids.lines().collect();
+    assert_eq!(parsed_ids.len(), 3);
+    assert!(parsed_ids.contains(&root_work.as_str()));
+    assert!(parsed_ids.contains(&child_work.as_str()));
+    assert!(parsed_ids.contains(&deep_work.as_str()));
+    assert!(!parsed_ids.contains(&sibling.as_str()));
+
+    let read_out = success(home.path(), &["read", "id:-"], Some(&ids));
+    assert_eq!(read_out.lines().count(), 3);
+
+    let negated_ids = success(home.path(), &["list", "ids", "not:collection:work/*"], None);
+    assert_eq!(negated_ids, format!("{sibling}\n"));
+
+    let found_colon = success(
+        home.path(),
+        &["find", "collection:work/*", "--", "error:timeout"],
+        None,
+    );
+    assert_eq!(found_colon.lines().count(), 1);
+    assert!(found_colon.contains(&root_work));
+
+    let found_url = success(home.path(), &["find", "--", "https://example.com"], None);
+    assert_eq!(found_url.lines().count(), 1);
+    assert!(found_url.contains(&child_work));
+
+    let head = success(home.path(), &["changes", "head"], None);
+    assert_eq!(head, "4\n");
+    assert!(
+        success(
+            home.path(),
+            &["changes", &format!("since:{}", head.trim())],
+            None
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn multi_op_tag_and_link_enforce_atomicity_noops_conflicts_and_preconditions() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let source = add(home.path(), "# Source", &["tag:draft"]);
+    let target_a = add(home.path(), "# Target A", &["tag:keep"]);
+    let missing = "018fbe0a-6c00-7000-8000-0000000000ff";
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Conflicting ops on the same tag or link target are rejected with exit 2.
+    let conflict_tag = run(home.path(), &["tag", &source, "+rust", "-rust"], None);
+    assert_eq!(conflict_tag.status.code(), Some(2));
+    let conflict_link = run(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{missing}"),
+            &format!("-{missing}"),
+        ],
+        None,
+    );
+    assert_eq!(conflict_link.status.code(), Some(2));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // All-no-op multi-op tag and link do not advance revision.
+    success(home.path(), &["tag", &source, "+draft", "-absent"], None);
+    success(
+        home.path(),
+        &["link", &source, &format!("-{missing}")],
+        None,
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Partial-failure multi-op link rolls back earlier valid ops.
+    let partial_link = run(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{target_a}"),
+            &format!("+{missing}"),
+        ],
+        None,
+    );
+    assert_eq!(partial_link.status.code(), Some(3));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Single-operation self-links preserve source and revision error precedence.
+    let missing_source = run(
+        home.path(),
+        &["link", missing, &format!("+{missing}")],
+        None,
+    );
+    assert_eq!(missing_source.status.code(), Some(3));
+    let stale_self_link = run(
+        home.path(),
+        &["link", &source, &format!("+{source}"), "if-rev:99"],
+        None,
+    );
+    assert_eq!(stale_self_link.status.code(), Some(4));
+
+    // Self-link in a non-first op fails with exit 2 and commits nothing.
+    let self_link = run(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{target_a}"),
+            &format!("+{source}"),
+        ],
+        None,
+    );
+    assert_eq!(self_link.status.code(), Some(2));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Stale if-rev: on multi-op tag and link exits 4 and commits nothing.
+    let stale_tag = run(
+        home.path(),
+        &["tag", &source, "-draft", "+rust", "if-rev:99"],
+        None,
+    );
+    assert_eq!(stale_tag.status.code(), Some(4));
+    let stale_link = run(
+        home.path(),
+        &["link", &source, &format!("+{target_a}"), "if-rev:99"],
+        None,
+    );
+    assert_eq!(stale_link.status.code(), Some(4));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // if-rev: is rejected on batch multi-op tag id:-.
+    let batch_precond = run(
+        home.path(),
+        &["tag", "id:-", "+rust", "-draft", "if-rev:1"],
+        Some(&format!("{source}\n")),
+    );
+    assert_eq!(batch_precond.status.code(), Some(2));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Batch multi-op tag id:- only bumps revision/changes for notes that actually change.
+    success(
+        home.path(),
+        &["tag", "id:-", "+keep", "-draft"],
+        Some(&format!("{source}\n{target_a}\n")),
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "3\n");
+    let changes = success(home.path(), &["changes", "since:2"], None);
+    let rows: Vec<serde_json::Value> = changes
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], source);
+    assert_eq!(rows[0]["revision"], 3);
+
+    // Repeating the same batch is an all-no-op and does not advance revision.
+    success(
+        home.path(),
+        &["tag", "id:-", "+keep", "-draft"],
+        Some(&format!("{source}\n{target_a}\n")),
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "3\n");
+}
+
+#[test]
+fn read_id_stdin_empty_preserves_explicit_ids_and_validates_filters_and_storage() {
+    let uninitialized = tempfile::tempdir().unwrap();
+    let missing_db = run(uninitialized.path(), &["read", "id:-"], Some(""));
+    assert_eq!(missing_db.status.code(), Some(3));
+
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let note_a = add(home.path(), "# Note A", &[]);
+    let _note_b = add(home.path(), "# Note B", &[]);
+
+    let bad_filter = run(home.path(), &["read", "id:-", "bogus:1"], Some(""));
+    assert_eq!(bad_filter.status.code(), Some(2));
+
+    let with_explicit = success(
+        home.path(),
+        &["read", &format!("id:{note_a}"), "id:-"],
+        Some(""),
+    );
+    let records: Vec<serde_json::Value> = with_explicit
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["id"], note_a);
+
+    let with_prefix = success(
+        home.path(),
+        &["read", "id:-", &format!("id:{}", &note_a[..8])],
+        Some(""),
+    );
+    assert!(with_prefix.is_empty());
+}
+
+#[test]
+fn multi_op_commands_validate_operation_lists_and_collapse_duplicate_ops() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let source = add(home.path(), "# Source", &["tag:draft"]);
+    let target = add(home.path(), "# Target", &[]);
+
+    let invalid_cases = vec![
+        vec!["tag".to_string(), source.clone()],
+        vec!["link".to_string(), source.clone()],
+        vec!["tag".to_string(), source.clone(), "if-rev:1".to_string()],
+        vec!["link".to_string(), source.clone(), "if-rev:1".to_string()],
+        vec![
+            "tag".to_string(),
+            source.clone(),
+            "if-rev:1".to_string(),
+            "+rust".to_string(),
+        ],
+        vec![
+            "link".to_string(),
+            source.clone(),
+            "if-rev:1".to_string(),
+            format!("+{target}"),
+        ],
+    ];
+    for arguments in invalid_cases {
+        let arguments = arguments.iter().map(String::as_str).collect::<Vec<_>>();
+        let output = run(home.path(), &arguments, None);
+        assert_eq!(output.status.code(), Some(2), "nt {arguments:?}");
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    assert_eq!(
+        success(
+            home.path(),
+            &["tag", &source, "+rust", "+rust", "if-rev:1"],
+            None,
+        ),
+        format!("tagged {source} +rust +rust\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "3\n");
+    assert_eq!(
+        success(
+            home.path(),
+            &[
+                "link",
+                &source,
+                &format!("+{target}"),
+                &format!("+{target}"),
+                "if-rev:3",
+            ],
+            None,
+        ),
+        format!("linked {source} +{target} +{target}\n")
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "4\n");
+
+    success(
+        home.path(),
+        &["tag", &source, "+rust", "+rust", "if-rev:4"],
+        None,
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "4\n");
+    let record: serde_json::Value = serde_json::from_str(&success(
+        home.path(),
+        &["read", &format!("id:{source}")],
+        None,
+    ))
+    .unwrap();
+    assert_eq!(record["tags"], serde_json::json!(["draft", "rust"]));
+    assert_eq!(record["links"], serde_json::json!([target]));
+}
+
+#[test]
+fn find_rejects_empty_queries_and_accepts_hyphen_terms_with_or_without_separator() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let id = add(
+        home.path(),
+        "# Terms\nsqlite -wal -1 -flag error:timeout",
+        &[],
+    );
+    let sqlite_only = add(home.path(), "# Other\nsqlite", &[]);
+
+    for arguments in [&["find"][..], &["find", "--"][..]] {
+        let output = run(home.path(), arguments, None);
+        assert_eq!(output.status.code(), Some(2), "nt {arguments:?}");
+        assert!(output.stdout.is_empty());
+    }
+
+    let combined = success(home.path(), &["find", "sqlite", "-wal"], None);
+    assert!(combined.contains(&id));
+    assert!(!combined.contains(&sqlite_only));
+
+    for term in ["-1", "-flag"] {
+        for arguments in [&["find", term][..], &["find", "--", term][..]] {
+            let output = success(home.path(), arguments, None);
+            assert!(output.contains(&id), "missing {id} for nt {arguments:?}");
+        }
+    }
+    let output = success(home.path(), &["find", "--", "error:timeout"], None);
+    assert!(output.contains(&id));
+}
+
+#[test]
+fn list_ids_is_empty_or_canonically_ordered_and_limited() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    assert!(success(home.path(), &["list", "ids"], None).is_empty());
+
+    for title in ["# First", "# Second", "# Third"] {
+        add(home.path(), title, &[]);
+    }
+    let summaries = success(home.path(), &["list", "limit:2"], None);
+    let expected = summaries
+        .lines()
+        .map(|row| serde_json::from_str::<String>(row.split('\t').next().unwrap()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(expected.len(), 2);
+    assert_eq!(
+        success(home.path(), &["list", "ids", "limit:2"], None),
+        format!("{}\n", expected.join("\n"))
+    );
+    assert!(success(home.path(), &["list", "ids", "tag:absent"], None).is_empty());
 }
 
 fn assert_summary_row(

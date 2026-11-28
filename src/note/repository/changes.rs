@@ -64,6 +64,19 @@ impl Change {
 }
 
 impl Repository {
+    pub fn current_revision(&self) -> Result<u64> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT revision FROM global_revision WHERE singleton = 1")?;
+        let mut rows = statement.query([])?;
+        let context = StoredNoteContext::new(None, None);
+        let Some(row) = rows.next()? else {
+            return Err(NtError::invalid_stored(context, "global revision"));
+        };
+        let stored = stored_value::<i64>(row, 0, &context, "global revision")?;
+        u64::try_from(stored).map_err(|_| NtError::invalid_stored(context, "global revision"))
+    }
+
     pub fn visit_changes_since(
         &self,
         revision: u64,

@@ -23,7 +23,11 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    Init,
+    #[command(disable_help_subcommand = true, disable_help_flag = true)]
+    Init {
+        #[command(subcommand)]
+        target: Option<InitTarget>,
+    },
     Add {
         metadata: Vec<String>,
         #[arg(last = true, allow_hyphen_values = true)]
@@ -44,8 +48,10 @@ pub enum Command {
         cursor: String,
     },
     Find {
-        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        #[arg(allow_hyphen_values = true, value_terminator = "--")]
         expressions: Vec<String>,
+        #[arg(allow_hyphen_values = true)]
+        terms: Vec<String>,
     },
     Rm {
         #[arg(required = true)]
@@ -64,20 +70,24 @@ pub enum Command {
     },
     Tag {
         id: String,
-        #[arg(allow_hyphen_values = true)]
-        operation: String,
-        if_revision: Option<String>,
+        #[arg(required = true, allow_hyphen_values = true)]
+        operations: Vec<String>,
     },
     Link {
         id: String,
-        #[arg(allow_hyphen_values = true)]
-        operation: String,
-        if_revision: Option<String>,
+        #[arg(required = true, allow_hyphen_values = true)]
+        operations: Vec<String>,
     },
     Help {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         topic: Vec<String>,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Subcommand)]
+pub enum InitTarget {
+    #[command(disable_help_flag = true)]
+    Skills,
 }
 
 #[cfg(test)]
@@ -92,6 +102,7 @@ mod tests {
     fn parses_clean_sheet_command_surface() {
         let cases: &[&[&str]] = &[
             &["nt", "init"],
+            &["nt", "init", "skills"],
             &[
                 "nt",
                 "add",
@@ -102,11 +113,23 @@ mod tests {
             ],
             &["nt", "show", ID],
             &["nt", "list", "tag:rust"],
+            &["nt", "list", "ids", "collection:work/*"],
             &["nt", "list", "tags"],
             &["nt", "list", "collections"],
             &["nt", "read", "tag:rust"],
             &["nt", "changes", "since:0"],
+            &["nt", "changes", "head"],
             &["nt", "find", "sqlite", "tag:rust"],
+            &["nt", "find", "sqlite", "-wal"],
+            &[
+                "nt",
+                "find",
+                "tag:rust",
+                "--",
+                "error:timeout",
+                "https://example.com",
+            ],
+            &["nt", "find", "--", "error:timeout"],
             &["nt", "rm", ID],
             &["nt", "rm", "id:-"],
             &["nt", "edit", ID, "--", "# Updated"],
@@ -115,14 +138,15 @@ mod tests {
             &["nt", "move", ID, "work/nt", "if-rev:1"],
             &["nt", "move", "id:-", "work/nt"],
             &["nt", "tag", ID, "+rust"],
-            &["nt", "tag", ID, "+rust", "if-rev:1"],
-            &["nt", "tag", "id:-", "+rust"],
+            &["nt", "tag", ID, "-draft", "+rust", "if-rev:1"],
+            &["nt", "tag", "id:-", "+rust", "-draft"],
             &["nt", "link", ID, "+018fbe0a-6c00-7000-8000-000000000002"],
             &[
                 "nt",
                 "link",
                 ID,
                 "+018fbe0a-6c00-7000-8000-000000000002",
+                "-018fbe0a-6c00-7000-8000-000000000003",
                 "if-rev:1",
             ],
             &["nt", "help", "find"],
@@ -130,6 +154,26 @@ mod tests {
         for case in cases {
             Cli::try_parse_from(*case).unwrap_or_else(|error| panic!("{case:?}: {error}"));
         }
+    }
+
+    #[test]
+    fn find_preserves_hyphen_expressions_and_separator_terms() {
+        let cli = Cli::parse_from([
+            "nt",
+            "find",
+            "sqlite",
+            "-wal",
+            "--",
+            "error:timeout",
+            "-flag",
+        ]);
+
+        assert!(matches!(
+            cli.command,
+            Some(Command::Find { expressions, terms })
+                if expressions == ["sqlite", "-wal"]
+                    && terms == ["error:timeout", "-flag"]
+        ));
     }
 
     #[test]
@@ -158,6 +202,9 @@ mod tests {
             assert!(Cli::try_parse_from(["nt", removed]).is_err());
         }
         assert!(Cli::try_parse_from(["nt", "init", "personal"]).is_err());
+        assert!(Cli::try_parse_from(["nt", "init", "skills", "extra"]).is_err());
+        assert!(Cli::try_parse_from(["nt", "init", "--help"]).is_err());
+        assert!(Cli::try_parse_from(["nt", "init", "skills", "--help"]).is_err());
         assert!(Cli::try_parse_from(["nt", "rm"]).is_err());
         assert!(Cli::try_parse_from(["nt", "--help"]).is_err());
         assert!(Cli::parse_from(["nt"]).command.is_none());
