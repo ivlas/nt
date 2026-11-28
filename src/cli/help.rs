@@ -10,7 +10,12 @@ pub fn print(topic: &[String], output: &mut dyn Write) -> Result<()> {
 fn topic_text(key: &str) -> Result<&'static str> {
     match key {
         "" => Ok(ROOT),
-        "init" => Ok("nt init\n\nInitialize $HOME/.nt/nt.sqlite3.\n"),
+        "init" => Ok(
+            "nt init\nnt init skills\n\nInitialize $HOME/.nt/nt.sqlite3, or install agent skills to $HOME/.agents/skills without overwriting existing files.\n",
+        ),
+        "init skills" => Ok(
+            "nt init skills\n\nInstall the nt agent skill to $HOME/.agents/skills/nt/SKILL.md without overwriting an existing file.\n",
+        ),
         "add" => Ok(
             "nt add [metadata...] [-- body...]\n\nAdd a CommonMark note from trailing text, stdin, or $VISUAL/$EDITOR.\n",
         ),
@@ -55,7 +60,7 @@ Usage:
   nt <command> [args...]
 
 Commands:
-  init                                 initialize canonical storage
+  init [skills]                        initialize canonical storage or agent skills
   add [metadata...] [-- body...]       add a CommonMark note
   show <id>                            print one exact body
   list [filter...]|tags|collections    list note summaries or metadata values
@@ -80,10 +85,23 @@ mod tests {
     #[test]
     fn root_lists_only_clean_sheet_commands() {
         for command in [
-            "init", "add", "show", "list", "read", "changes", "find", "rm", "edit", "move", "tag",
+            "init",
+            "init skills",
+            "add",
+            "show",
+            "list",
+            "read",
+            "changes",
+            "find",
+            "rm",
+            "edit",
+            "move",
+            "tag",
             "link",
         ] {
-            assert!(ROOT.contains(command));
+            if !command.contains(' ') {
+                assert!(ROOT.contains(command));
+            }
             assert!(topic_text(command).is_ok());
         }
         for removed in ["memory", "todo", "agenda", "vault", "export", "update"] {

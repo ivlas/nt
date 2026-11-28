@@ -17,6 +17,16 @@ nt init
 `$HOME/.nt/nt.sqlite3`. No other command creates storage. Running `init` again
 against a valid database prints `already initialized`.
 
+To onboard coding agents, install the bundled skill under
+`$HOME/.agents/skills/nt/SKILL.md`:
+
+```sh
+nt init skills
+```
+
+Existing skill files are never overwritten; remove the file manually to
+reinstall.
+
 ### Capture
 
 Pipe a multiline note:

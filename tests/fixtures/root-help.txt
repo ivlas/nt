@@ -6,7 +6,7 @@ Usage:
   nt <command> [args...]
 
 Commands:
-  init                                 initialize canonical storage
+  init [skills]                        initialize canonical storage or agent skills
   add [metadata...] [-- body...]       add a CommonMark note
   show <id>                            print one exact body
   list [filter...]|tags|collections    list note summaries or metadata values

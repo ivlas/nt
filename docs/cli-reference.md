@@ -19,6 +19,7 @@ boundaries live in [Design](design.md) and [Architecture](architecture.md).
 
 ```text
 nt init
+nt init skills
 nt add [metadata...] [-- body...]
 nt show <id>
 nt list [filter...]
@@ -48,6 +49,11 @@ Reference sections: [storage](#storage), [note input](#note-input),
 schema. It prints `initialized` for a new database and `already initialized`
 for a valid existing database. The resolved home path must be non-empty and
 absolute.
+
+`nt init skills` installs the `nt` agent skill at
+`$HOME/.agents/skills/nt/SKILL.md` without touching storage. If the file
+already exists, `nt init skills` does not overwrite it and prints
+`already installed <path>`; remove the file manually to reinstall.
 
 Ordinary commands never create or repair storage. They require application ID
 `0x4e544e54`, schema version `6`, and the expected schema definitions. This

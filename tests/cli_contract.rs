@@ -979,6 +979,30 @@ fn redirected_summaries_escape_titles_without_creating_extra_lines() {
     assert_summary_row(output.trim_end(), &id, "inbox", title, &[], 0);
 }
 
+#[test]
+fn init_skills_installs_once_without_touching_storage_or_overwriting() {
+    let home = tempfile::tempdir().unwrap();
+    let skill_path = home.path().join(".agents/skills/nt/SKILL.md");
+
+    let first = success(home.path(), &["init", "skills"], None);
+    assert_eq!(first, format!("installed {}\n", skill_path.display()));
+    assert!(!home.path().join(".nt").exists());
+
+    let content = fs::read_to_string(&skill_path).unwrap();
+    assert!(content.starts_with("---\nname: nt\n"));
+
+    fs::write(&skill_path, "user customized skill\n").unwrap();
+    let second = success(home.path(), &["init", "skills"], None);
+    assert_eq!(
+        second,
+        format!("already installed {}\n", skill_path.display())
+    );
+    assert_eq!(
+        fs::read_to_string(&skill_path).unwrap(),
+        "user customized skill\n"
+    );
+}
+
 fn assert_summary_row(
     row: &str,
     expected_id: &str,

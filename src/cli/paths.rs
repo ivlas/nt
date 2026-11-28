@@ -8,10 +8,6 @@ pub fn home_dir() -> Result<PathBuf> {
     select_home(env::var_os("HOME"), env::var_os("USERPROFILE")).ok_or(NtError::HomeNotFound)
 }
 
-pub fn nt_home() -> Result<PathBuf> {
-    Ok(home_dir()?.join(".nt"))
-}
-
 fn select_home(home: Option<OsString>, user_profile: Option<OsString>) -> Option<PathBuf> {
     home.into_iter()
         .chain(user_profile)

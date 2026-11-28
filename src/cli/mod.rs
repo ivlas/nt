@@ -23,7 +23,11 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    Init,
+    #[command(disable_help_subcommand = true, disable_help_flag = true)]
+    Init {
+        #[command(subcommand)]
+        target: Option<InitTarget>,
+    },
     Add {
         metadata: Vec<String>,
         #[arg(last = true, allow_hyphen_values = true)]
@@ -80,6 +84,12 @@ pub enum Command {
     },
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Subcommand)]
+pub enum InitTarget {
+    #[command(disable_help_flag = true)]
+    Skills,
+}
+
 #[cfg(test)]
 mod tests {
     use clap::{CommandFactory, Parser};
@@ -92,6 +102,7 @@ mod tests {
     fn parses_clean_sheet_command_surface() {
         let cases: &[&[&str]] = &[
             &["nt", "init"],
+            &["nt", "init", "skills"],
             &[
                 "nt",
                 "add",
@@ -158,6 +169,9 @@ mod tests {
             assert!(Cli::try_parse_from(["nt", removed]).is_err());
         }
         assert!(Cli::try_parse_from(["nt", "init", "personal"]).is_err());
+        assert!(Cli::try_parse_from(["nt", "init", "skills", "extra"]).is_err());
+        assert!(Cli::try_parse_from(["nt", "init", "--help"]).is_err());
+        assert!(Cli::try_parse_from(["nt", "init", "skills", "--help"]).is_err());
         assert!(Cli::try_parse_from(["nt", "rm"]).is_err());
         assert!(Cli::try_parse_from(["nt", "--help"]).is_err());
         assert!(Cli::parse_from(["nt"]).command.is_none());

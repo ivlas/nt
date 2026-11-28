@@ -39,7 +39,7 @@ approval is required before agent-driven mutations.
 
 The canonical command contract is `docs/cli-reference.md`:
 
-- `nt init`
+- `nt init [skills]`
 - `nt add [metadata...] [-- body...]`
 - `nt show <id>`
 - `nt list [filter...]|tags|collections`

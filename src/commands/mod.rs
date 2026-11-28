@@ -74,7 +74,7 @@ fn write_commit_output(output: &mut dyn Write, arguments: fmt::Arguments<'_>) ->
 pub fn run(cli: Cli, app: &mut App<'_>) -> Result<()> {
     match cli.command {
         None => crate::cli::help::print(&[], app.output),
-        Some(Command::Init) => init::init(app),
+        Some(Command::Init { target }) => init::init(app, target),
         Some(Command::Add { metadata, body }) => add::add(app, &metadata, &body),
         Some(Command::Show { id }) => show::show(app, &id),
         Some(Command::List { filters }) => list::list(app, &filters),
