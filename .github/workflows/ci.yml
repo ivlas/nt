@@ -11,13 +11,16 @@ permissions:
 
 jobs:
   msrv:
-    name: msrv (1.95)
+    name: msrv (1.100.1)
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
-      - run: cargo test --locked
+      - uses: dtolnay/rust-toolchain@stable
+        id: toolchain
+        with:
+          toolchain: 1.100.1
+      - run: cargo +${{ steps.toolchain.outputs.name }} test --locked
 
   test:
     name: stable (${{ matrix.os }})

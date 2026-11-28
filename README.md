@@ -67,8 +67,10 @@ metadata, or hidden semantics.
 
 ## Development
 
-Rust 1.95 is the intentional minimum supported Rust version (MSRV). CI verifies
-that version on Linux and current stable Rust on Linux, macOS, and Windows.
+Rustup selects the stable toolchain for this repository. Run
+`rustup update stable` to install its latest release. The minimum supported
+Rust version is 1.100.1. CI verifies that version on Linux and current stable
+Rust on Linux, macOS, and Windows.
 
 Ignored query-plan tests are manual release-mode audits. Run them with
 `cargo test --locked --release <audit-name> -- --ignored --exact --nocapture`;

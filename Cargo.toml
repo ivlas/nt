@@ -1,8 +1,8 @@
 [package]
 name = "nt"
-version = "0.6.6"
+version = "0.6.7"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.100.1"
 license = "MIT"
 
 [dependencies]
@@ -12,7 +12,7 @@ thiserror = "2.0.18"
 serde_json = "1.0"
 
 uuid = { version = "1.24.0", features = ["v7"] }
-rusqlite = { version = "0.40.1", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 shlex = "2.0.1"
 tempfile = "3.27.0"
 unicode-width = "0.2.2"
