@@ -1128,6 +1128,151 @@ fn collection_subtree_list_ids_find_separator_and_changes_head_compose() {
     );
 }
 
+#[test]
+fn multi_op_tag_and_link_enforce_atomicity_noops_conflicts_and_preconditions() {
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let source = add(home.path(), "# Source", &["tag:draft"]);
+    let target_a = add(home.path(), "# Target A", &["tag:keep"]);
+    let missing = "018fbe0a-6c00-7000-8000-0000000000ff";
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Conflicting ops on the same tag or link target are rejected with exit 2.
+    let conflict_tag = run(home.path(), &["tag", &source, "+rust", "-rust"], None);
+    assert_eq!(conflict_tag.status.code(), Some(2));
+    let conflict_link = run(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{missing}"),
+            &format!("-{missing}"),
+        ],
+        None,
+    );
+    assert_eq!(conflict_link.status.code(), Some(2));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // All-no-op multi-op tag and link do not advance revision.
+    success(home.path(), &["tag", &source, "+draft", "-absent"], None);
+    success(
+        home.path(),
+        &["link", &source, &format!("-{missing}")],
+        None,
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Partial-failure multi-op link rolls back earlier valid ops.
+    let partial_link = run(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{target_a}"),
+            &format!("+{missing}"),
+        ],
+        None,
+    );
+    assert_eq!(partial_link.status.code(), Some(3));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Self-link in a non-first op fails with exit 2 and commits nothing.
+    let self_link = run(
+        home.path(),
+        &[
+            "link",
+            &source,
+            &format!("+{target_a}"),
+            &format!("+{source}"),
+        ],
+        None,
+    );
+    assert_eq!(self_link.status.code(), Some(2));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Stale if-rev: on multi-op tag and link exits 4 and commits nothing.
+    let stale_tag = run(
+        home.path(),
+        &["tag", &source, "-draft", "+rust", "if-rev:99"],
+        None,
+    );
+    assert_eq!(stale_tag.status.code(), Some(4));
+    let stale_link = run(
+        home.path(),
+        &["link", &source, &format!("+{target_a}"), "if-rev:99"],
+        None,
+    );
+    assert_eq!(stale_link.status.code(), Some(4));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // if-rev: is rejected on batch multi-op tag id:-.
+    let batch_precond = run(
+        home.path(),
+        &["tag", "id:-", "+rust", "-draft", "if-rev:1"],
+        Some(&format!("{source}\n")),
+    );
+    assert_eq!(batch_precond.status.code(), Some(2));
+    assert_eq!(success(home.path(), &["changes", "head"], None), "2\n");
+
+    // Batch multi-op tag id:- only bumps revision/changes for notes that actually change.
+    success(
+        home.path(),
+        &["tag", "id:-", "+keep", "-draft"],
+        Some(&format!("{source}\n{target_a}\n")),
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "3\n");
+    let changes = success(home.path(), &["changes", "since:2"], None);
+    let rows: Vec<serde_json::Value> = changes
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], source);
+    assert_eq!(rows[0]["revision"], 3);
+
+    // Repeating the same batch is an all-no-op and does not advance revision.
+    success(
+        home.path(),
+        &["tag", "id:-", "+keep", "-draft"],
+        Some(&format!("{source}\n{target_a}\n")),
+    );
+    assert_eq!(success(home.path(), &["changes", "head"], None), "3\n");
+}
+
+#[test]
+fn read_id_stdin_empty_preserves_explicit_ids_and_validates_filters_and_storage() {
+    let uninitialized = tempfile::tempdir().unwrap();
+    let missing_db = run(uninitialized.path(), &["read", "id:-"], Some(""));
+    assert_eq!(missing_db.status.code(), Some(3));
+
+    let home = tempfile::tempdir().unwrap();
+    success(home.path(), &["init"], None);
+    let note_a = add(home.path(), "# Note A", &[]);
+    let _note_b = add(home.path(), "# Note B", &[]);
+
+    let bad_filter = run(home.path(), &["read", "id:-", "bogus:1"], Some(""));
+    assert_eq!(bad_filter.status.code(), Some(2));
+
+    let with_explicit = success(
+        home.path(),
+        &["read", &format!("id:{note_a}"), "id:-"],
+        Some(""),
+    );
+    let records: Vec<serde_json::Value> = with_explicit
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["id"], note_a);
+
+    let with_prefix = success(
+        home.path(),
+        &["read", "id:-", &format!("id:{}", &note_a[..8])],
+        Some(""),
+    );
+    assert!(with_prefix.is_empty());
+}
+
 fn assert_summary_row(
     row: &str,
     expected_id: &str,

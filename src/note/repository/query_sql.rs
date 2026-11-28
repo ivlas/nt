@@ -240,5 +240,20 @@ mod tests {
             assert_eq!(before_count, after_count);
             println!("{name} ({before_count} matches)\n  before: {before:?}\n  after: {after:?}");
         }
+
+        let subtree_query = NoteQuery::parse_list(&["collection:work/*".to_string()]).unwrap();
+        let (query_sql, parameters) = compile_ordered_query(&subtree_query);
+        let subtree_plan = query_plan(
+            &repository.connection,
+            &format!("EXPLAIN QUERY PLAN SELECT n.id, n.updated FROM notes n {query_sql}"),
+            rusqlite::params_from_iter(parameters),
+        );
+        println!("collection subtree: {subtree_plan:?}");
+        assert!(
+            subtree_plan
+                .iter()
+                .any(|step| step.contains("notes_collection_updated_idx")),
+            "expected notes_collection_updated_idx in {subtree_plan:?}"
+        );
     }
 }
