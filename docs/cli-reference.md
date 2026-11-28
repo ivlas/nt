@@ -54,10 +54,12 @@ absolute.
 
 `nt init skills` installs the `nt` agent skill at
 `$HOME/.agents/skills/nt/SKILL.md` without touching storage. If the file
-already exists, `nt init skills` does not overwrite it and prints
-`already installed <path>`; remove the file manually to reinstall. Directories,
-dangling symlinks, and other entries that do not resolve to a regular file are
-errors and are preserved.
+already exists as a regular file, `nt init skills` does not overwrite it and
+prints `already installed <path>`; remove the file manually to reinstall. The
+managed directories must be directories, not symlinks or Windows reparse
+points. `SKILL.md` must be a regular file, not a symlink (including a link to a
+regular file), Windows reparse point, directory, or other file type. Invalid
+entries, including dangling symlinks, are errors and are preserved.
 
 Ordinary commands never create or repair storage. They require application ID
 `0x4e544e54`, schema version `6`, and the expected schema definitions. This
